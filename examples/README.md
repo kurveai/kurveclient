@@ -1,0 +1,86 @@
+# Kurve examples
+
+Start with orders for a quick local prediction. Each row pairs an executable Python script with a notebook containing the same analysis. All examples call `kurveclient.login()` and use Kurve to plan editable graphs. Python builds features, trains and scores locally.
+
+| Question | Notebook | Terminal script | Result |
+| --- | --- | --- | --- |
+| Who will order in the next 30 days? | [Orders](demo.ipynb) | [demo.py](demo.py) | Probabilities and validation AUC |
+| How much will each customer spend? | [Revenue](revenue.ipynb) | [revenue.py](revenue.py) | A YAML sum target, prepared data and a baseline comparison |
+| Which active sellers will go 30 days without an order? | [Olist seller churn](olist_seller_churn.ipynb) | [olist_seller_churn.py](olist_seller_churn.py) | Churn probabilities and a recency baseline |
+| Who will earn a badge? | [Stack badges](relbench_stack.ipynb) | [relbench_stack.py](relbench_stack.py) | 90-day forecast and official user-badge test ROC AUC |
+| Who will contribute again? | [Stack engagement](relbench_stack_engagement.ipynb) | [relbench_stack_engagement.py](relbench_stack_engagement.py) | user-engagement test ROC AUC |
+| How many upvotes will a question receive? | [Stack upvotes](relbench_stack_votes.ipynb) | [relbench_stack_votes.py](relbench_stack_votes.py) | post-votes test MAE |
+| Which users will visit or click multiple ads? | [Avito benchmark tasks](relbench_avito_tasks.ipynb) | [relbench_avito_tasks.py](relbench_avito_tasks.py) | user-visits and user-clicks test ROC AUC |
+| Who will return to Avito in three days? | [Avito returns](relbench_avito.ipynb) | [relbench_avito.py](relbench_avito.py) | Custom forecast for prior visitors |
+
+## Terminal and Jupyter
+
+From the repository root, use a fresh Python 3.12 environment. The examples extra adds RelBench, KaggleHub, CatBoost and Jupyter. Sign in with a browser on the same machine as Python when prompted.
+
+```bash
+python -m pip install -e ".[examples]"
+python examples/demo.py
+python examples/revenue.py
+python examples/olist_seller_churn.py
+python examples/relbench_stack.py
+python examples/relbench_stack_engagement.py
+python examples/relbench_stack_votes.py
+python examples/relbench_avito_tasks.py
+python examples/relbench_avito.py
+```
+
+For notebooks, run `python -m jupyterlab examples`, select a notebook and run all cells in order. With `kurveclient.predict()`, inspect `result.training`, `result.holdout`, `result.prod`, `result.model` and `result.predictions`. To keep the scores, use `result.predictions.to_parquet("predictions.parquet", index=False)`. The Avito benchmark notebook uses `prepare()` to share a feature graph across two tasks with labels from RelBench. Its predictions are in `task_predictions`.
+
+## Google Colab
+
+Use a [local Jupyter runtime](https://research.google.com/colaboratory/local-runtimes.html) on the same computer as your browser. Kurve sign-in uses a callback on `127.0.0.1:9843`, which a remote runtime cannot receive from your local browser.
+
+1. Install the examples extra in the local environment as shown above. If you received the examples ZIP, use the wheel installation instructions in its README.
+2. At [Google Colab](https://colab.research.google.com/), choose **File → Upload notebook** and select a notebook.
+3. Connect to your local Jupyter runtime, select **Runtime → Run all** and sign in when prompted.
+
+## Where the data comes from
+
+Orders and revenue use reproducible synthetic data. Stack and Avito use [RelBench](https://pypi.org/project/relbench/) 3.x. `relbench.load_dataset()` downloads and caches the public dataset on first use, which can take several minutes. Allow a few GB of free disk space. After both datasets are cached, you can set `HF_HUB_OFFLINE=1` to reuse the cache without network checks.
+
+The Stack badge and engagement examples pass all seven original tables and their columns to Kurve's client, using RelBench's database through the scoring date. Engagement adds an activity table for the combined target while keeping posts, comments and votes separate for features. The notebooks print the selected join paths. Allow several GB of free RAM and temporary disk space for the post and edit text.
+
+## Olist seller churn
+
+The [Olist notebook](olist_seller_churn.ipynb) reads sellers, orders and order items from [Olist on Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce). Set `OLIST_DATA_DIR` to an extracted CSV directory or let the example check `data/olist` and `/usr/local/lake/olist`. If neither contains those files, KaggleHub downloads the dataset. You can also download the ZIP from Kaggle and point the example at the extracted directory.
+
+```bash
+OLIST_DATA_DIR=/usr/local/lake/olist python examples/olist_seller_churn.py
+```
+
+Following the [RelArena task](https://github.com/PriorLabs/relarena/blob/main/examples/olist_seller_churn.yaml), a seller must have an order in the preceding 30 days to qualify. A seller with no order in the next 30 days counts as churned. The example reuses one saved graph with `prepare()` to select active sellers at each cutoff. It validates on May 15, 2018 and tests on June 15, 2018. Olist has no score in the RelBench paper. Compare the model with the time since the last order.
+
+## Reading the RelBench results
+
+Each RelBench notebook cites [Robinson et al., RelBench](https://arxiv.org/abs/2407.20060). [Tables 6 and 7](https://arxiv.org/pdf/2407.20060#page=17) give five-run averages for LightGBM and relational deep learning. The notebooks show a single seeded CatBoost run. Higher ROC AUC and lower mean absolute error (MAE) are better. Compare the paper with the corresponding test score only.
+
+- The Stack examples use 3,650 days of history and three training cutoffs. Their training schedules differ from the paper. After fitting, they align predictions to every official test row by ID and date. The badge notebook separately evaluates its custom 90-day horizon and the 91-day RelBench labels. The upvote notebook reports raw MAE in votes per question.
+- The Avito benchmark uses the packaged training, validation and test rows for both four-day tasks. Visits require at least two distinct ads. Clicks require at least two click records. The three-day return walkthrough asks a different question about previous visitors. Its ROC AUC is a custom metric.
+
+## Choosing a run size and estimator
+
+The default runs use all eligible entities. For quick trials in the `predict()` examples, set `sample_size = 10_000`. The client still reads and validates the full input, then keeps the selected entities and their histories. Use `sample_size = None` to evaluate the complete test set. Set `estimator = None` to try the SDK's default random forest. The Avito benchmark uses every official query and fits CatBoost directly.
+
+## Editable graphs and local development
+
+Every example sets `KURVE_API_ENDPOINT` to `https://demo.kurve.ai` before login, even if your shell or notebook kernel previously used a local server. Kurve receives schema metadata, the target structure and aggregate relationship checks. The SDK keeps raw rows in Python and prints an editable graph URL. Rerunning the same target and schema fetches the saved operations.
+
+To run an example against another deployment, edit the `KURVE_API_ENDPOINT` assignment in that notebook or script.
+
+## Updating an example
+
+Edit the `.py` source using `# %%` and `# %% [markdown]` cells. Regenerate the notebooks from the repository root. The builder adds the Colab setup and leaves outputs and execution counts empty.
+
+```bash
+python scripts/build_notebooks.py
+python scripts/build_notebooks.py --check
+python -m unittest discover -s tests -p test_examples.py
+KURVE_TEST_RELBENCH=1 python -m unittest discover -s tests -p test_examples.py
+```
+
+The last command requires a Kurve login, runs all scripts and executes each notebook in a fresh kernel. It may download the two RelBench datasets and Olist.

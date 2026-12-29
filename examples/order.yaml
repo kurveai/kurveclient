@@ -1,0 +1,5 @@
+entity: customers.id
+event: orders.placed_at
+operation: exists
+horizon: 30d
+as_of: "2026-12-01"

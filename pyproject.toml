@@ -41,9 +41,12 @@ classifiers = [
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
 optional-dependencies.dev = { file = ["requirements-dev.txt"] }
+optional-dependencies.examples = { file = ["requirements-examples.txt"] }
+optional-dependencies.graphreduce = { file = ["requirements-graphreduce.txt"] }
+optional-dependencies.spark = { file = ["requirements-graphreduce.txt", "requirements-spark.txt"] }
 
 [tool.setuptools.packages]
-find = {}
+find = { include = ["kurveclient*"] }
 
 [project.urls]
 "Source" = "http://github.com/kurveai/kurveclient"
