@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 
+from __future__ import annotations
 import os
 import json
 import pathlib
@@ -12,15 +13,15 @@ import datetime
 import requests
 from rich.console import Console
 import pandas as pd
-import pyspark
+if typing.TYPE_CHECKING:
+    import pyspark
 
-from kurveclient.auth import _signed_request
+from kurveclient.auth import API_BASE, _signed_request
 from kurveclient.models import LocalPayload, RestCatalogPayload, S3Payload
 
 console = Console()
 
 
-API_BASE = os.getenv('KURVE_API_ENDPOINT', 'https://demo.kurve.ai')
 API_VERSION = 'v1'
 
 
@@ -420,6 +421,18 @@ def prefix(name, prefixes:list = [], chars=4, split_chars=2):
         return pre
 
 
+def _graphreduce_components(extra):
+    try:
+        from graphreduce.enum import ComputeLayerEnum, PeriodUnit
+        from graphreduce.graph_reduce import GraphReduce
+        from graphreduce.node import DynamicNode
+    except ModuleNotFoundError as exc:
+        if exc.name != "graphreduce":
+            raise
+        raise ImportError(f"Install kurveclient[{extra}] to use this feature helper.") from exc
+    return ComputeLayerEnum, PeriodUnit, GraphReduce, DynamicNode
+
+
 def autofe_local_source (
         path: typing.Union[str, pathlib.Path],
         storage_format: typing.Optional[str] = None,
@@ -437,6 +450,7 @@ def autofe_local_source (
 Perform automatic feature engineering on a local
 data source and return the results.
     """
+    ComputeLayerEnum, PeriodUnit, GraphReduce, DynamicNode = _graphreduce_components("graphreduce")
     source_data = create_source_from_dir(path, storage_format=storage_format, n_rows=100)
     source_id = source_data['data']['id']
     graphs = list_graphs()
@@ -461,9 +475,6 @@ data source and return the results.
     edges['node_two_identifier'] = edges.apply(lambda x:
                 f"{x['original_directory']}/{x['node_two_identifier'].split('/')[-1]}", axis=1)
     # now we should have a graph id.
-    from graphreduce.node import GraphReduceNode, DynamicNode
-    from graphreduce.graph_reduce import GraphReduce
-    from graphreduce.enum import PeriodUnit, ComputeLayerEnum
     gr_nodes = {}
     prefixes = []
     for ix, edge in edges.iterrows():
@@ -505,8 +516,8 @@ data source and return the results.
             label_field=label_field,
             label_operation=label_operation,
             auto_features=True,
-            auto_features_hops_front=hops_front,
-            auto_features_hops_back=hops_back
+            auto_feature_hops_front=hops_front,
+            auto_feature_hops_back=hops_back
             )
     for key, node in gr_nodes.items():
         gr.add_node(node)
@@ -549,11 +560,9 @@ Perform automatic feature engineering on a local
 data source and return the results.
     """
   
+    ComputeLayerEnum, PeriodUnit, GraphReduce, DynamicNode = _graphreduce_components("spark")
     edges = list_edges(graph_id,to_df=True)
 
-    from graphreduce.node import GraphReduceNode, DynamicNode
-    from graphreduce.graph_reduce import GraphReduce
-    from graphreduce.enum import PeriodUnit, ComputeLayerEnum
     gr_nodes = {}
     prefixes = []
     for ix, edge in edges.iterrows():
@@ -585,9 +594,6 @@ data source and return the results.
             prefixes.append(pre)
 
     # now we should have a graph id.
-    from graphreduce.node import GraphReduceNode, DynamicNode
-    from graphreduce.graph_reduce import GraphReduce
-    from graphreduce.enum import PeriodUnit, ComputeLayerEnum
     gr = GraphReduce(
             name='kurveclient',
             parent_node=gr_nodes[parent_node],
@@ -602,8 +608,8 @@ data source and return the results.
             label_field=label_field,
             label_operation=label_operation,
             auto_features=True,
-            auto_features_hops_front=hops_front,
-            auto_features_hops_back=hops_back,
+            auto_feature_hops_front=hops_front,
+            auto_feature_hops_back=hops_back,
             spark_sqlctx=spark_sqlctx
             )
     for key, node in gr_nodes.items():

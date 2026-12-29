@@ -1,121 +1,124 @@
-#!/usr/bin/env python
+"""Kurve browser login and authenticated API requests."""
 
-import os
+import hashlib
 import json
-import time
+import os
+import tempfile
 from pathlib import Path
-import subprocess
-import signal
-import typing
-import pathlib
+from urllib.parse import parse_qs, urlsplit
 
-# third party
 import requests
-from rich.console import Console
-from structlog import get_logger
-import typer
 
-auth_cli= typer.Typer(name="auth", help="Kurve client cli", no_args_is_help=True)
-console = Console()
-logger = get_logger(__name__)
+from .app import browser_code
 
-
-API_BASE = os.getenv('KURVE_API_ENDPOINT', 'https://demo.kurve.ai')
+DEMO = "https://demo.kurve.ai"
+API_BASE = os.getenv("KURVE_API_ENDPOINT", DEMO).rstrip("/")
+TIMEOUT = (5, 45)
 
 
-def do_auth ():
-    home = Path.home()
-    if Path(home / '.kurve' / 'config.json').exists():
-        # read the current config
-        config_path = Path(home / '.kurve' / 'config.json')
-        tokens = None
-        with open(config_path, 'r') as f:
-            tokens = json.loads(f.read())
-        # Check the status of the tokens.
-        endpoint = f'{API_BASE}/tokenstatus'
-        resp = requests.post(
-                endpoint,
-                json=tokens
-                )
-        if resp.status_code == 200:
-            token_status = json.loads(resp.text)
-            if token_status['access_expired'] or token_status['refresh_expired']:
-                console.print("[yellow]Access token or refresh token expired![/yellow]")
-            else:
-                console.print("[green]Tokens not expired![/green]")
-    else:
-        web_url = f'{API_BASE}/login_auth0?client_callback=true'
-        pid = _start_app()
-        console.print(f"Started web server with process {pid}")
-        console.print(f"Please visit the following link on a browser to finish authenticating: \n[link={web_url}]{web_url}[/link]\n")
-        finished = False
-        i = 0
-        max_waits = 10
-        with console.status("Waiting for user to authenticate...", spinner="dots"):
-            token_path = Path(home / '.kurve' / 'config.json')
-            while not finished and i < max_waits:
-                time.sleep(10)
-                i += 1
-                if token_path.exists():
-                    _teardown_app(pid)
-                    finished = True                
-        console.print(f"[green]Authentication is complete![/green]\nTokens can be found at [yellow]{token_path}[/yellow]")
+def _config():
+    origin = urlsplit(API_BASE)
+    if (
+        not origin.hostname
+        or origin.username
+        or origin.password
+        or origin.query
+        or origin.fragment
+    ):
+        raise ValueError("Set KURVE_API_ENDPOINT to the base URL of the Kurve server.")
+    local = origin.hostname in {"127.0.0.1", "localhost", "::1"}
+    if origin.scheme != "https" and not (local and origin.scheme == "http"):
+        raise ValueError("Use HTTPS for remote Kurve servers.")
+    # Existing installations use config.json for demo. Never forward those
+    # credentials to an endpoint selected for a different deployment.
+    filename = (
+        "config.json"
+        if API_BASE == DEMO
+        else hashlib.sha256(API_BASE.encode()).hexdigest() + ".json"
+    )
+    return Path.home() / ".kurve" / filename
 
 
-fbase = os.path.abspath(__file__)
-app_path = '/'.join(fbase.split('/')[0:-1]) + '/app.py'
-def _start_app () -> int:
-    command = ["nohup", "fastapi", "run", app_path, "--port", "9843"]
-    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return process.pid
+def _load_tokens():
+    path = _config()
+    if not path.is_file():
+        raise RuntimeError("Call kurveclient.login() first.")
+    tokens = json.loads(path.read_text())
+    if not all(tokens.get(key) for key in ("access_token", "refresh_token")):
+        raise RuntimeError("Incomplete Kurve credentials.")
+    return tokens
 
 
-def _teardown_app (pid) -> bool:    
-    os.kill(pid, signal.SIGTERM)
-    return bool
+def _save_tokens(tokens):
+    path = _config()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+        json.dump(tokens, tmp)
+    os.replace(tmp.name, path)
 
 
-def _load_tokens ():
-    home = pathlib.Path.home()
-    if pathlib.Path(home / '.kurve' / 'config.json').exists():
-        with open(pathlib.Path(home / '.kurve' / 'config.json'), 'r') as f:
-            return json.loads(f.read())
-    console.print('[red]User not authenticated! Must run[/red] [green]kurveclient.interactions.do_auth( [/green][red] to continue[/red]')
+def do_auth(*, force=False):
+    """Sign in with the browser on this machine, or reuse a valid Kurve session."""
+    config = _config()
+    if not force and config.is_file():
+        response = requests.post(
+            f"{API_BASE}/tokenstatus", json=_load_tokens(), timeout=TIMEOUT, allow_redirects=False
+        )
+        if response.status_code == 200:
+            status = response.json()
+            if status.get("access_expired") is False and status.get("refresh_expired") is False:
+                return
+        elif response.status_code not in (401, 403):
+            raise RuntimeError(f"Unexpected token check status {response.status_code}.")
+
+    with requests.Session() as session:
+        start = session.get(
+            f"{API_BASE}/login_auth0?client_callback=true", timeout=TIMEOUT, allow_redirects=False
+        )
+        url = start.headers.get("Location", "")
+        state = parse_qs(urlsplit(url).query).get("state", [""])[0]
+        if (
+            not start.is_redirect
+            or not url.startswith("https://")
+            or not state.startswith("kurve-client-")
+        ):
+            raise RuntimeError("This Kurve server did not offer a Python client login.")
+        code = browser_code(url, state)
+        result = session.post(
+            f"{API_BASE}/clientcallback",
+            data={"code": code, "state": state},
+            timeout=TIMEOUT,
+            allow_redirects=False,
+        )
+        if result.status_code != 200:
+            raise PermissionError("Kurve sign-in failed. Run kurveclient.login() again.")
+        tokens = result.json()
+        _save_tokens({key: tokens[key] for key in ("access_token", "refresh_token")})
 
 
-def _signed_request (
-        endpoint,
-        method: str,
-        payload: typing.Optional[dict] = None
-        ) -> requests.Response:
+def login(*, force=False):
+    """Sign in to the selected server. Use force=True to bypass its cached session."""
+    do_auth(force=force)
+    _signed_request(f"{API_BASE}/v1/whoami", "get").raise_for_status()
+
+
+def _signed_request(endpoint, method, payload=None, *, headers=None):
+    if not endpoint.startswith(API_BASE + "/"):
+        raise ValueError("Unexpected Kurve API origin.")
     tokens = _load_tokens()
     cookies = {
-            'jwt_access_cookie': tokens['access_token'],
-            'jwt_refresh_cookie': tokens['refresh_token']
-            }
-    if method == 'get':
-        return requests.get(endpoint, cookies=cookies)
-    elif method == 'post':
-        if payload:
-            # Serialize data with custom JSON encoding
-            json_data = json.dumps(payload, default=str)
-            return requests.post(
-                    endpoint,
-                    data=json_data,
-                    headers={
-                        'Content-Type':'application/json'
-                        },
-                    #json=payload,
-                    cookies=cookies
-                    )
-        else:
-            return requests.post(
-                    endpoint,
-                    cookies=cookies
-                    )
-    else:
-        raise NotImplementedError(f"{method} not implemented")
-
-
-if __name__ == '__main__':
-    do_auth()
+        "jwt_access_cookie": tokens["access_token"],
+        "jwt_refresh_cookie": tokens["refresh_token"],
+    }
+    kwargs = {}
+    if payload is not None:
+        kwargs = {
+            "data": json.dumps(payload, default=str),
+            "headers": {"Content-Type": "application/json", **(headers or {})},
+        }
+    response = requests.request(
+        method, endpoint, cookies=cookies, timeout=TIMEOUT, allow_redirects=False, **kwargs
+    )
+    if response.status_code in (401, 403) or response.is_redirect:
+        raise PermissionError("Check your access or sign in again with kurveclient.login().")
+    return response

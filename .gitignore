@@ -8,3 +8,5 @@ __pycache__/
 dist/
 docker/
 .env
+.ipynb_checkpoints/
+/.local-notebooks/

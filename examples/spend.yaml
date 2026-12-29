@@ -1,0 +1,6 @@
+entity: customers.id
+event: orders.placed_at
+operation: sum
+value: orders.amount
+horizon: 30d
+as_of: "2026-12-01"
