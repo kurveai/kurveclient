@@ -15,6 +15,7 @@
 # | user-clicks | 0.5360 | 0.6590 |
 
 # %%
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -23,8 +24,11 @@ import relbench
 from catboost import CatBoostClassifier
 from sklearn.metrics import roc_auc_score
 
+os.environ["KURVE_API_ENDPOINT"] = "https://demo.kurve.ai"
 import kurveclient
 
+# A running notebook kernel may have imported the client with a different endpoint.
+kurveclient.auth.API_BASE = os.environ["KURVE_API_ENDPOINT"]
 kurveclient.login()
 
 # %% [markdown]

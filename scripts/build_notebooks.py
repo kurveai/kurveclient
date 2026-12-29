@@ -8,8 +8,8 @@ import nbformat as nb
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 SETUP = """## Run this example
 
-Sign in when prompted. Kurve plans the graph on the server. Your Python
-kernel builds the datasets, trains the model and scores predictions.
+Sign in to [demo.kurve.ai](https://demo.kurve.ai) when prompted. Kurve plans the graph
+on demo. Your Python kernel builds the datasets, trains the model and scores predictions.
 
 **Jupyter** · Select the kernel where you installed the client and its examples extra.
 

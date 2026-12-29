@@ -68,14 +68,9 @@ The default runs use all eligible entities. For quick trials in the `predict()` 
 
 ## Editable graphs and local development
 
-The client connects to `https://demo.kurve.ai` by default. Kurve receives schema metadata, the target structure and aggregate relationship checks. The SDK keeps raw rows in Python and prints an editable graph URL. Rerunning the same target and schema fetches the saved operations.
+Every example sets `KURVE_API_ENDPOINT` to `https://demo.kurve.ai` before login, even if your shell or notebook kernel previously used a local server. Kurve receives schema metadata, the target structure and aggregate relationship checks. The SDK keeps raw rows in Python and prints an editable graph URL. Rerunning the same target and schema fetches the saved operations.
 
-To use a local Kurve server with the client integration routes, set the endpoint before importing the client or starting Jupyter.
-
-```bash
-export KURVE_API_ENDPOINT=http://127.0.0.1:7777
-python examples/demo.py
-```
+To run an example against another deployment, edit the `KURVE_API_ENDPOINT` assignment in that notebook or script.
 
 ## Updating an example
 

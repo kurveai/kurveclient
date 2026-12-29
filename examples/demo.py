@@ -5,13 +5,12 @@
 # example generates its own data, syncs the graph with Kurve and trains locally.
 
 # %%
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
-
-import kurveclient
 
 
 def generate(folder):
@@ -68,6 +67,11 @@ target = {
 
 # %%
 if __name__ == "__main__":
+    os.environ["KURVE_API_ENDPOINT"] = "https://demo.kurve.ai"
+    import kurveclient
+
+    # A running notebook kernel may have imported the client with a different endpoint.
+    kurveclient.auth.API_BASE = os.environ["KURVE_API_ENDPOINT"]
     kurveclient.login()
     with TemporaryDirectory() as folder:
         generate(Path(folder))

@@ -6,6 +6,7 @@
 # before the cutoff in rel-stack.
 
 # %%
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -14,8 +15,11 @@ import relbench
 from catboost import CatBoostClassifier
 from sklearn.metrics import average_precision_score, log_loss, roc_auc_score
 
+os.environ["KURVE_API_ENDPOINT"] = "https://demo.kurve.ai"
 import kurveclient
 
+# A running notebook kernel may have imported the client with a different endpoint.
+kurveclient.auth.API_BASE = os.environ["KURVE_API_ENDPOINT"]
 kurveclient.login()
 
 # %% [markdown]

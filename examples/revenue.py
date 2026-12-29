@@ -5,14 +5,18 @@
 # regression model locally on synthetic data and compare it with a baseline.
 
 # %%
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
 
+os.environ["KURVE_API_ENDPOINT"] = "https://demo.kurve.ai"
 import kurveclient
 
+# A running notebook kernel may have imported the client with a different endpoint.
+kurveclient.auth.API_BASE = os.environ["KURVE_API_ENDPOINT"]
 kurveclient.login()
 
 # %% [markdown]

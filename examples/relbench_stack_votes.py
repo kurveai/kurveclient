@@ -13,6 +13,7 @@
 # | 0.068 | 0.068 | 0.065 |
 
 # %%
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,8 +22,11 @@ import relbench
 from catboost import CatBoostRegressor
 from sklearn.metrics import mean_absolute_error
 
+os.environ["KURVE_API_ENDPOINT"] = "https://demo.kurve.ai"
 import kurveclient
 
+# A running notebook kernel may have imported the client with a different endpoint.
+kurveclient.auth.API_BASE = os.environ["KURVE_API_ENDPOINT"]
 kurveclient.login()
 
 # %% [markdown]

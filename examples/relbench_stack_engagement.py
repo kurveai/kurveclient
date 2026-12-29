@@ -12,6 +12,7 @@
 # | 0.6339 | 0.9059 |
 
 # %%
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -19,8 +20,11 @@ import pandas as pd
 import relbench
 from catboost import CatBoostClassifier
 
+os.environ["KURVE_API_ENDPOINT"] = "https://demo.kurve.ai"
 import kurveclient
 
+# A running notebook kernel may have imported the client with a different endpoint.
+kurveclient.auth.API_BASE = os.environ["KURVE_API_ENDPOINT"]
 kurveclient.login()
 
 # %% [markdown]

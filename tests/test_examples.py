@@ -27,7 +27,34 @@ REFERENCES = {
 }
 
 
+def run_example(script):
+    # Isolate each run and emulate a kernel previously connected to localhost.
+    local = "http://127.0.0.1:7777"
+    with (
+        patch.dict(os.environ, {"KURVE_API_ENDPOINT": local}),
+        patch("kurveclient.auth.API_BASE", local),
+    ):
+        runpy.run_path(str(script), run_name="__main__")
+
+
 class TestExamples(unittest.TestCase):
+    @unittest.skipUnless(find_spec("relbench") and find_spec("catboost"), "Install .[examples]")
+    def test_examples_switch_to_demo_before_login(self):
+        from kurveclient import auth
+
+        class LoginReached(Exception):
+            pass
+
+        def check_endpoint():
+            self.assertEqual(os.environ["KURVE_API_ENDPOINT"], "https://demo.kurve.ai")
+            self.assertEqual(auth.API_BASE, "https://demo.kurve.ai")
+            raise LoginReached
+
+        with patch("kurveclient.login", side_effect=check_endpoint):
+            for path in sorted(EXAMPLES.glob("*.ipynb")):
+                with self.subTest(name=path.stem), self.assertRaises(LoginReached):
+                    run_example(path.with_suffix(".py"))
+
     def test_portable_pairs(self):
         scripts = {p.stem for p in EXAMPLES.glob("*.py") if p.read_text().startswith("# %%")}
         notebooks = {p.stem for p in EXAMPLES.glob("*.ipynb")}
@@ -131,7 +158,7 @@ class TestExamples(unittest.TestCase):
                 with self.subTest(script=script):
                     task.get_db.reset_mock()
                     with self.assertRaises(InputsChecked):
-                        runpy.run_path(str(EXAMPLES / script), run_name="__main__")
+                        run_example(EXAMPLES / script)
                     task.get_db.assert_called_once_with(upto_test_timestamp=True)
 
     def test_synthetic_examples(self):
@@ -147,7 +174,7 @@ class TestExamples(unittest.TestCase):
                         side_effect=partial(kurveclient.predict, offline=True),
                     ) as run,
                 ):
-                    runpy.run_path(str(EXAMPLES / f"{name}.py"), run_name="__main__")
+                    run_example(EXAMPLES / f"{name}.py")
                 login.assert_called_once_with()
                 run.assert_called_once()
 
