@@ -2,7 +2,7 @@
 
 Define the prediction target in Python or YAML and point Kurve at a local directory of CSV and Parquet files. Install this branch from the repository root with `python -m pip install .`.
 
-**[Try the examples](examples/README.md)** in Jupyter, Google Colab or a terminal. Start with generated orders and revenue or predict [Olist seller churn](examples/olist_seller_churn.ipynb). The RelBench notebooks cover [Stack badges](examples/relbench_stack.ipynb), [engagement](examples/relbench_stack_engagement.ipynb), [upvotes](examples/relbench_stack_votes.ipynb) and [Avito visits and clicks](examples/relbench_avito_tasks.ipynb), with paper baselines alongside local test scores. Each example signs in to Kurve for graph planning and trains locally.
+**[Try the examples](examples/README.md)** in Jupyter, Google Colab or a terminal. Start with generated orders and revenue or predict [Olist seller churn](examples/olist_seller_churn.ipynb). Compare [CatBoost, TabPFN and TabICL](examples/relbench_stack_learners.ipynb) on one set of Kurve features. The RelBench notebooks also cover [Stack badges](examples/relbench_stack.ipynb), [engagement](examples/relbench_stack_engagement.ipynb), [upvotes](examples/relbench_stack_votes.ipynb) and [Avito visits and clicks](examples/relbench_avito_tasks.ipynb), with paper baselines alongside local test scores. Each example signs in to Kurve for graph planning and trains locally.
 
 ```python
 import kurveclient

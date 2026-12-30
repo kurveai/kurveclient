@@ -57,6 +57,17 @@ def render(script):
         setup = setup.replace(
             "packages = []", 'packages = ["kagglehub>=0.3.5,<2", "catboost>=1.2.8,<2"]'
         )
+    if script.stem == "relbench_stack_learners":
+        requirements = (EXAMPLES.parent / "requirements-learners.txt").read_text().splitlines()
+        setup += f"""
+
+# These packages are optional for the other examples.
+from packaging.requirements import Requirement
+
+learners = {requirements!r}
+missing = [s for s in learners if importlib.util.find_spec(Requirement(s).name) is None]
+if missing:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])"""
     cells[1:1] = [nb.v4.new_markdown_cell(SETUP), nb.v4.new_code_cell(setup)]
     for i, cell in enumerate(cells):
         cell.id = f"step-{i:02d}"
