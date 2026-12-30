@@ -20,6 +20,10 @@ print(result.metrics)
 kurveclient.show_graph(result)
 ```
 
+## How the Python client works
+
+![Python sends schema metadata, the target definition and aggregate join counts to Kurve. Kurve returns candidate joins and the saved compute plan. Local Python builds datasets with DuckDB, trains and scores.](assets/kurveclient-workflow.png)
+
 `predict(target, directory)` runs the full workflow after sign-in. Kurve looks for a compatible private schema, prioritizes reviewed keys, and infers relationships if no single match is available. The client checks joins against the files and syncs the compute graph for the target. It builds historical snapshots, trains locally, evaluates the next window, refits using all labeled rows, builds the unlabeled `_prod` table and calls the final model's `predict()`. Progress and holdout metrics appear in the terminal or notebook. Use `verbose=False` to silence progress.
 
 For a live extract complete through now, omit `as_of` or use `"now"` with `predict()`. The client captures one UTC cutoff before reading the files. **For historical or delayed extracts, set `as_of` to the last complete data boundary.** The client uses that boundary for all historical windows and production scoring. Using today's date with stale data can create false negative labels.
