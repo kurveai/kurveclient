@@ -3,6 +3,7 @@
 import json
 import os
 import runpy
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 LIVE = os.getenv("KURVE_TEST_RELBENCH") == "1"
 LIVE_SETUP = "Install .[examples,learners], sign in to Kurve and set KURVE_TEST_RELBENCH=1"
-PREPARE_EXAMPLES = {"relbench_stack_learners", "relbench_avito_tasks", "olist_seller_churn"}
+OLIST = {"olist_seller_churn", "olist_seller_churn_tabicl"}
+HOSTED = {"modal_tfm", "olist_seller_churn_tabicl"}
+PREPARE_EXAMPLES = {"relbench_stack_learners", "relbench_avito_tasks", *OLIST}
 PAPER = "https://arxiv.org/pdf/2407.20060#page=17"
 REFERENCES = {
     "relbench_stack_learners": ("user-badge", "0.6343", "0.8886"),
@@ -84,9 +87,7 @@ class TestExamples(unittest.TestCase):
     def test_portable_pairs(self):
         scripts = {p.stem for p in EXAMPLES.glob("*.py") if p.read_text().startswith("# %%")}
         notebooks = {p.stem for p in EXAMPLES.glob("*.ipynb")}
-        self.assertTrue(
-            {"demo", "revenue", "modal_tfm", "olist_seller_churn", *REFERENCES} <= notebooks
-        )
+        self.assertTrue({"demo", "revenue", *HOSTED, *OLIST, *REFERENCES} <= notebooks)
         self.assertEqual(scripts, notebooks)
         for name in notebooks:
             with self.subTest(name=name):
@@ -113,7 +114,7 @@ class TestExamples(unittest.TestCase):
                         self.assertIn(token, prose)
                 if name in {"relbench_stack", "relbench_stack_learners"}:
                     self.assertIn("lookback_days=3650", code)
-                if name == "olist_seller_churn":
+                if name in OLIST:
                     self.assertIn("olistbr/brazilian-ecommerce", code)
                     self.assertIn("OLIST_DATA_DIR", code)
                 cells = [
@@ -121,12 +122,19 @@ class TestExamples(unittest.TestCase):
                     for cell in notebook["cells"]
                     if cell["cell_type"] == "code" and "".join(cell["source"]).strip()
                 ]
-                for cell in cells:
-                    compile("".join(cell["source"]), name, "exec")
-                setup = "".join(cells[0]["source"])
-                self.assertIn("google.colab", setup)
-                self.assertIn("kurveclient>=0.3.0", setup)
-                self.assertNotIn("files.upload", setup)
+                commands = ["".join(cell["source"]) for cell in cells]
+                self.assertEqual(commands.pop(0), "!pip install kurveclient")
+                if name not in {"demo", "revenue"}:
+                    extras = shlex.split(commands.pop(0))
+                    self.assertEqual(extras[:2], ["!pip", "install"])
+                    if name in OLIST:
+                        self.assertTrue(any(pkg.startswith("kagglehub") for pkg in extras[2:]))
+                    self.assertEqual(
+                        any(pkg.startswith("catboost") for pkg in extras[2:]),
+                        name != "olist_seller_churn_tabicl",
+                    )
+                for command in commands:
+                    compile(command, name, "exec")
                 url = "https://colab.research.google.com/github/kurveai/kurveclient/blob/main"
                 self.assertIn(f"{url}/examples/{name}.ipynb", (EXAMPLES / "README.md").read_text())
                 sources = [
@@ -134,7 +142,7 @@ class TestExamples(unittest.TestCase):
                     for block in code.split("# %%")[1:]
                     if not block.startswith(" [markdown]")
                 ]
-                self.assertEqual(sources, ["".join(c["source"]) for c in cells[1:]])
+                self.assertEqual(sources, commands)
 
     @unittest.skipUnless(find_spec("catboost"), "Install .[examples]")
     def test_olist_sources_respect_seller_and_event_time(self):
@@ -221,13 +229,84 @@ class TestExamples(unittest.TestCase):
                 "2,1,2018-04-08",
                 "3,2,2018-06-20",
             )
-            with (
-                patch.dict(os.environ, {"OLIST_DATA_DIR": tmp}),
-                patch("kurveclient.login"),
-                patch("kurveclient.prepare", side_effect=check_inputs),
-                self.assertRaises(InputsChecked),
-            ):
-                run_example(EXAMPLES / "olist_seller_churn.py")
+            for name in OLIST:
+                with (
+                    self.subTest(name=name),
+                    patch.dict(os.environ, {"OLIST_DATA_DIR": tmp}),
+                    patch("kurveclient.login"),
+                    patch("kurveclient._tfm.hosted_estimator") as hosted,
+                    patch("kurveclient.prepare", side_effect=check_inputs),
+                    self.assertRaises(InputsChecked),
+                ):
+                    run_example(EXAMPLES / f"{name}.py")
+                if name in HOSTED:
+                    hosted.assert_called_once_with("tabicl", binary=True)
+                else:
+                    hosted.assert_not_called()
+
+    def test_olist_tabicl_keeps_seller_histories_and_scores_in_order(self):
+        import math
+
+        import numpy as np
+        import pandas as pd
+
+        # Run the two self-contained scoring cells without credentials or GPU calls.
+        notebook = json.loads((EXAMPLES / "olist_seller_churn_tabicl.ipynb").read_text())
+        scope = dict(
+            np=np,
+            math=math,
+            pd=pd,
+            window=pd.Timedelta(days=30),
+            test=SimpleNamespace(feature_columns=["signal", "last_order"]),
+        )
+        for cell in notebook["cells"]:
+            code = "".join(cell["source"])
+            if code.startswith(("def features(", "def score_split(")):
+                exec(code, scope)
+
+        query = pd.DataFrame(
+            {
+                "seller_id": list("helbickjdagf"),
+                "as_of": pd.Timestamp("2018-06-15"),
+                "signal": np.arange(12) / 12,
+                "last_order": pd.Timestamp("2018-06-10"),
+            },
+            index=range(30, 42),
+        )
+        history = pd.concat(
+            [
+                query.assign(as_of=pd.Timestamp("2018-04-15"), last_order=pd.NaT, churn=0),
+                query.assign(
+                    as_of=pd.Timestamp("2018-05-15"),
+                    last_order=pd.Timestamp("2018-05-14"),
+                    churn=1,
+                ),
+            ],
+            ignore_index=True,
+        )
+
+        class Model:
+            limits = {"context_rows": 100, "query_rows": 100, "cells": 32}
+
+            def fit(self, X, y):
+                self.inputs = X
+                self.labels = y
+
+            def predict_proba(self, X):
+                batches.append((self.inputs, self.labels, X))
+                return np.column_stack([1 - X.signal, X.signal])
+
+        batches = []
+        risks = scope["score_split"](history, query, Model(), "Test")
+        np.testing.assert_allclose(risks, query.signal)
+        self.assertGreater(len(batches), 1)
+        self.assertEqual(sum(len(rows) for rows, _, _ in batches), len(history))
+        for rows, labels, scores in batches:
+            self.assertEqual(rows.columns.tolist(), ["signal", "last_order"])
+            self.assertEqual(set(labels), {0, 1})
+            self.assertLessEqual(rows.size + scores.size, Model.limits["cells"])
+            self.assertEqual(set(rows.last_order), {0.0, 86400.0})
+            self.assertCountEqual(rows.signal, list(scores.signal) * 2)
 
     @unittest.skipUnless(find_spec("relbench") and find_spec("catboost"), "Install .[examples]")
     def test_stack_examples_keep_original_tables_and_keys(self):
@@ -385,7 +464,7 @@ class TestExamples(unittest.TestCase):
     @unittest.skipUnless(LIVE, LIVE_SETUP)
     def test_terminal(self):
         for script in sorted(EXAMPLES.glob("*.py")):
-            if script.stem == "modal_tfm":  # Live RelBench tests must not incur GPU charges.
+            if script.stem in HOSTED:  # Live RelBench tests must not incur GPU charges.
                 continue
             if not script.read_text().startswith("# %%"):
                 continue
@@ -427,7 +506,7 @@ class TestExamples(unittest.TestCase):
         from nbclient import NotebookClient
 
         for path in sorted(EXAMPLES.glob("*.ipynb")):
-            if path.stem == "modal_tfm":
+            if path.stem in HOSTED:
                 continue
             with self.subTest(notebook=path.name), tempfile.TemporaryDirectory() as directory:
                 notebook = nbformat.read(path, as_version=4)

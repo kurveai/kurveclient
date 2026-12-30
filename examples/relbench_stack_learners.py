@@ -9,7 +9,7 @@
 # temporary disk space and time for hundreds of local fits. For a trial, set
 # `sample_size = 1_200` below. Kurve still infers relationships from the full tables.
 #
-# **First run** · The setup cell installs missing learner packages in this kernel.
+# **First run** · The second code cell installs the learner packages.
 # [TabPFN-3](https://huggingface.co/Prior-Labs/tabpfn_3) may prompt for separate
 # access and acceptance of its model terms. [TabICL](https://huggingface.co/jingang/TabICL)
 # downloads its checkpoint from Hugging Face. Both use local inference.

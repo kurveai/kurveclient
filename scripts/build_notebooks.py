@@ -1,34 +1,38 @@
 """Build Jupyter notebooks from the examples' Python percent cells."""
 
 import argparse
+import shlex
 from pathlib import Path
 
 import nbformat as nb
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-SETUP = """## Run this example
-
-**Google Colab** · Use a fresh runtime and choose **Runtime → Run all**. The first cell
-installs the packages. Open the Kurve sign-in link, enter the code shown in this
-notebook and select **Connect Python**. Return here to see the results.
-
-**Jupyter** · Select a kernel with `kurveclient[examples]` installed and run all cells.
+SETUP = """Run all cells. When Kurve prompts you, follow the sign-in link and enter
+the code from this notebook. Only approve sessions you started.
 
 Kurve plans the graph on [demo.kurve.ai](https://demo.kurve.ai). """
-LOCAL = """Your Python runtime
-builds the datasets, trains the model and scores predictions. In hosted Colab that
-work runs on Google's infrastructure. Only approve codes from a runtime you trust."""
+LOCAL = """Your Python runtime builds
+the datasets, trains the model and scores predictions."""
 HOSTED = """DuckDB builds features
 in your runtime. The CSVs stay there. For hosted inference, Kurve forwards
-encoded feature rows and historical labels to Modal. This example uses only
-synthetic data. Only approve codes from a runtime you trust."""
-COLAB = """import importlib.util
-import subprocess
-import sys
+encoded feature rows and historical labels to Modal."""
 
-if "google.colab" in sys.modules:
-    packages = {packages!r}
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *packages])"""
+
+def extra_packages(name):
+    if name.startswith("relbench_"):
+        packages = ["relbench>=3.0.1,<4", "catboost>=1.2.8,<2"]
+        if name == "relbench_stack_learners":
+            packages.extend(
+                (EXAMPLES.parent / "requirements-learners.txt").read_text().splitlines()
+            )
+        return packages
+    if name == "olist_seller_churn_tabicl":
+        return ["kagglehub>=0.3.5,<2"]
+    if name == "olist_seller_churn":
+        return ["kagglehub>=0.3.5,<2", "catboost>=1.2.8,<2"]
+    if name == "modal_tfm":
+        return ["catboost>=1.2.8,<2"]
+    return []
 
 
 def render(script):
@@ -42,29 +46,17 @@ def render(script):
             cells.append(nb.v4.new_markdown_cell(text.strip()))
         else:
             cells.append(nb.v4.new_code_cell(source.strip()))
-    packages = ["kurveclient>=0.3.0,<0.4"]
-    if script.stem.startswith("relbench_"):
-        packages.extend(["relbench>=3.0.1,<4", "catboost>=1.2.8,<2"])
-    elif script.stem == "olist_seller_churn":
-        packages.extend(["kagglehub>=0.3.5,<2", "catboost>=1.2.8,<2"])
-    elif script.stem == "modal_tfm":
-        packages.append("catboost>=1.2.8,<2")
-    instructions = SETUP + (HOSTED if script.stem == "modal_tfm" else LOCAL)
-    setup = COLAB.format(packages=packages)
-    if script.stem == "relbench_stack_learners":
-        requirements = (EXAMPLES.parent / "requirements-learners.txt").read_text().splitlines()
-        setup += f"""
-
-# These packages are optional for the other examples.
-from packaging.requirements import Requirement
-
-learners = {requirements!r}
-missing = [s for s in learners if importlib.util.find_spec(Requirement(s).name) is None]
-if missing:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])"""
-    cells[1:1] = [nb.v4.new_markdown_cell(instructions), nb.v4.new_code_cell(setup)]
+    hosted = script.stem in {"modal_tfm", "olist_seller_churn_tabicl"}
+    instructions = SETUP + (HOSTED if hosted else LOCAL)
+    cells[1:1] = [
+        nb.v4.new_markdown_cell(instructions),
+        nb.v4.new_code_cell("!pip install kurveclient"),
+    ]
     for i, cell in enumerate(cells):
         cell.id = f"step-{i:02d}"
+    if packages := extra_packages(script.stem):
+        command = "!pip install " + shlex.join(packages)
+        cells.insert(3, nb.v4.new_code_cell(command, id="install-extras"))
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     notebook = nb.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
     nb.validate(notebook)
