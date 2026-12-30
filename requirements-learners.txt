@@ -1,0 +1,3 @@
+tabpfn==10.5.0
+tabicl==2.2.1
+matplotlib>=3.7,<4

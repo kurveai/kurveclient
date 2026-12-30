@@ -111,7 +111,7 @@ with TemporaryDirectory() as folder:
     print("Preparing training and validation snapshots")
     history = kurveclient.prepare(target, folder, as_of=validation_end, lookback_days=7)
     workspace = history.graph["workspace"]
-    print("Compute graph", workspace["compute_graph_url"])
+    kurveclient.show_graph(history)
     print("Replaying the graph for the test cutoff")
     production = kurveclient.prepare(
         target, folder, as_of=cutoff, compute_graph_id=workspace["compute_graph_id"]

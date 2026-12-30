@@ -42,6 +42,7 @@ classifiers = [
 dependencies = {file = ["requirements.txt"]}
 optional-dependencies.dev = { file = ["requirements-dev.txt"] }
 optional-dependencies.examples = { file = ["requirements-examples.txt"] }
+optional-dependencies.learners = { file = ["requirements-learners.txt"] }
 optional-dependencies.graphreduce = { file = ["requirements-graphreduce.txt"] }
 optional-dependencies.spark = { file = ["requirements-graphreduce.txt", "requirements-spark.txt"] }
 

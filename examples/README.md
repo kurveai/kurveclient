@@ -8,10 +8,15 @@ Start with orders for a quick local prediction. Each row pairs an executable Pyt
 | How much will each customer spend? | [Revenue](revenue.ipynb) | [revenue.py](revenue.py) | A YAML sum target, prepared data and a baseline comparison |
 | Which active sellers will go 30 days without an order? | [Olist seller churn](olist_seller_churn.ipynb) | [olist_seller_churn.py](olist_seller_churn.py) | Churn probabilities and a recency baseline |
 | Who will earn a badge? | [Stack badges](relbench_stack.ipynb) | [relbench_stack.py](relbench_stack.py) | 90-day forecast and official user-badge test ROC AUC |
+| Which learner ranks badge earners best? | [Compare three learners](relbench_stack_learners.ipynb) | [relbench_stack_learners.py](relbench_stack_learners.py) | Test ROC AUC, average precision, log loss and runtime |
 | Who will contribute again? | [Stack engagement](relbench_stack_engagement.ipynb) | [relbench_stack_engagement.py](relbench_stack_engagement.py) | user-engagement test ROC AUC |
 | How many upvotes will a question receive? | [Stack upvotes](relbench_stack_votes.ipynb) | [relbench_stack_votes.py](relbench_stack_votes.py) | post-votes test MAE |
 | Which users will visit or click multiple ads? | [Avito benchmark tasks](relbench_avito_tasks.ipynb) | [relbench_avito_tasks.py](relbench_avito_tasks.py) | user-visits and user-clicks test ROC AUC |
 | Who will return to Avito in three days? | [Avito returns](relbench_avito.ipynb) | [relbench_avito.py](relbench_avito.py) | Custom forecast for prior visitors |
+
+## Inspect the saved results
+
+Each notebook includes outputs from a completed run. `kurveclient.show_graph()` draws the joins used for the prediction and links to the original compute graph and schema. Run the notebook while signed in to generate links for your account. An example's saved graph may be private to the person who ran it.
 
 ## Terminal and Jupyter
 
@@ -30,6 +35,19 @@ python examples/relbench_avito.py
 ```
 
 For notebooks, run `python -m jupyterlab examples`, select a notebook and run all cells in order. With `kurveclient.predict()`, inspect `result.training`, `result.holdout`, `result.prod`, `result.model` and `result.predictions`. To keep the scores, use `result.predictions.to_parquet("predictions.parquet", index=False)`. The Avito benchmark notebook uses `prepare()` to share a feature graph across two tasks with labels from RelBench. Its predictions are in `task_predictions`.
+
+## Compare CatBoost, TabPFN and TabICL
+
+[Stack badge comparison](relbench_stack_learners.ipynb) calls `kurveclient.prepare()` once. All three learners use the same features, labeled snapshots and test users. The notebook installs missing comparison packages in the selected kernel. For a terminal run or a preconfigured kernel, install both extras first.
+
+```bash
+python -m pip install -e ".[examples,learners]"
+python examples/relbench_stack_learners.py
+```
+
+The first run downloads local model weights. [TabPFN-3](https://huggingface.co/Prior-Labs/tabpfn_3) may require separate sign-in and acceptance of its terms. [TabICL](https://huggingface.co/jingang/TabICL) downloads from Hugging Face. Cache both models before enabling `HF_HUB_OFFLINE`.
+
+The default evaluates every test user. For local memory limits, each learner fits separately on the same fixed groups of up to 1,200 users. Grouping reduces the training history each fit can learn from. For a quick single-fit comparison, set `sample_size = 1_200`. With enough GPU memory, set `users_per_fit = None` for one fit on the entire selected history. The `results` table summarizes each learner and `predictions` holds the three probabilities per user.
 
 ## Google Colab
 
@@ -57,7 +75,7 @@ Following the [RelArena task](https://github.com/PriorLabs/relarena/blob/main/ex
 
 ## Reading the RelBench results
 
-Each RelBench notebook cites [Robinson et al., RelBench](https://arxiv.org/abs/2407.20060). [Tables 6 and 7](https://arxiv.org/pdf/2407.20060#page=17) give five-run averages for LightGBM and relational deep learning. The notebooks show a single seeded CatBoost run. Higher ROC AUC and lower mean absolute error (MAE) are better. Compare the paper with the corresponding test score only.
+Each RelBench notebook cites [Robinson et al., RelBench](https://arxiv.org/abs/2407.20060). [Tables 6 and 7](https://arxiv.org/pdf/2407.20060#page=17) give five-run averages for LightGBM and relational deep learning. The single-learner notebooks show a seeded CatBoost run. Higher ROC AUC and lower mean absolute error (MAE) are better. Compare the paper with the corresponding test score only.
 
 - The Stack examples use 3,650 days of history and three training cutoffs. Their training schedules differ from the paper. After fitting, they align predictions to every official test row by ID and date. The badge notebook separately evaluates its custom 90-day horizon and the 91-day RelBench labels. The upvote notebook reports raw MAE in votes per question.
 - The Avito benchmark uses the packaged training, validation and test rows for both four-day tasks. Visits require at least two distinct ads. Clicks require at least two click records. The three-day return walkthrough asks a different question about previous visitors. Its ROC AUC is a custom metric.
@@ -74,7 +92,7 @@ To run an example against another deployment, edit the `KURVE_API_ENDPOINT` assi
 
 ## Updating an example
 
-Edit the `.py` source using `# %%` and `# %% [markdown]` cells. Regenerate the notebooks from the repository root. The builder adds the Colab setup and leaves outputs and execution counts empty.
+Edit the `.py` source using `# %%` and `# %% [markdown]` cells. Regenerate the notebooks from the repository root. The builder keeps outputs for unchanged code cells. It clears results starting at the first changed code cell. Rerun that notebook before committing, and review the outputs for local paths and private information.
 
 ```bash
 python scripts/build_notebooks.py
@@ -83,4 +101,4 @@ python -m unittest discover -s tests -p test_examples.py
 KURVE_TEST_RELBENCH=1 python -m unittest discover -s tests -p test_examples.py
 ```
 
-The last command requires a Kurve login, runs all scripts and executes each notebook in a fresh kernel. It may download the two RelBench datasets and Olist.
+The last command requires both extras and a Kurve login, runs all scripts and executes each notebook in a fresh kernel. It may download the two RelBench datasets and Olist.

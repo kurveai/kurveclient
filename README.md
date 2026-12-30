@@ -2,7 +2,7 @@
 
 Define the prediction target in Python or YAML and point Kurve at a local directory of CSV and Parquet files. Install this branch from the repository root with `python -m pip install .`.
 
-**[Try the examples](examples/README.md)** in Jupyter, Google Colab or a terminal. Start with generated orders and revenue or predict [Olist seller churn](examples/olist_seller_churn.ipynb). The RelBench notebooks cover [Stack badges](examples/relbench_stack.ipynb), [engagement](examples/relbench_stack_engagement.ipynb), [upvotes](examples/relbench_stack_votes.ipynb) and [Avito visits and clicks](examples/relbench_avito_tasks.ipynb), with paper baselines alongside local test scores. Each example signs in to Kurve for graph planning and trains locally.
+**[Try the examples](examples/README.md)** in Jupyter, Google Colab or a terminal. Start with generated orders and revenue or predict [Olist seller churn](examples/olist_seller_churn.ipynb). Compare [CatBoost, TabPFN and TabICL](examples/relbench_stack_learners.ipynb) on one set of Kurve features. The RelBench notebooks also cover [Stack badges](examples/relbench_stack.ipynb), [engagement](examples/relbench_stack_engagement.ipynb), [upvotes](examples/relbench_stack_votes.ipynb) and [Avito visits and clicks](examples/relbench_avito_tasks.ipynb), with paper baselines alongside local test scores. Each example signs in to Kurve for graph planning and trains locally.
 
 ```python
 import kurveclient
@@ -17,8 +17,12 @@ target = {
 result = kurveclient.predict(target, "./data")
 print(result.predictions.head())
 print(result.metrics)
-print(result.graph["workspace"]["compute_graph_url"])
+kurveclient.show_graph(result)
 ```
+
+## How the Python client works
+
+![Python sends schema metadata, the target definition and aggregate join counts to Kurve. Kurve returns candidate joins and the saved compute plan. Local Python builds datasets with DuckDB, trains and scores.](assets/kurveclient-workflow.png)
 
 `predict(target, directory)` runs the full workflow after sign-in. Kurve looks for a compatible private schema, prioritizes reviewed keys, and infers relationships if no single match is available. The client checks joins against the files and syncs the compute graph for the target. It builds historical snapshots, trains locally, evaluates the next window, refits using all labeled rows, builds the unlabeled `_prod` table and calls the final model's `predict()`. Progress and holdout metrics appear in the terminal or notebook. Use `verbose=False` to silence progress.
 
@@ -42,6 +46,25 @@ The default server is `https://demo.kurve.ai`. To use another Kurve deployment, 
 
 If you reset a local database, `kurveclient.login()` asks you to sign in again when the saved user is missing. Use `kurveclient.login(force=True)` to open browser sign-in explicitly. This only affects the selected server.
 
+## Inspect the joins
+
+`kurveclient.show_graph(result)` shows the paths Kurve selected for this prediction, including intermediate joins, event times, lookups and the label source. It works with the output of `predict()`, `prepare()` or the saved `.graph` dictionary. For all inferred relationships, pass the result of `infer_schema()` instead.
+
+```text
+customers.id  [entity]
+|-- orders [r0, history on placed_at, label source]
+|   customers.id = orders.customer_id
+`-- sessions [r1, history on started_at]
+    customers.id = sessions.customer_id
+```
+
+Jupyter displays links to the saved compute graph and schema. The terminal prints their URLs. These links require access to the original workspace. Running an example with your own account gives you your own links. The preview reads local graph metadata and makes no additional requests.
+
+```python
+with open("joins.txt", "w", encoding="utf-8") as output:
+    kurveclient.show_graph(result, file=output)
+```
+
 ## Explore a directory before choosing a target
 
 After signing in, run schema inference on a directory of CSV or Parquet files. Python prints a review link and opens **Confirm primary keys** in Kurve. Sign in to the same account in your browser if prompted. Keep Python running, review each suggestion and click **Confirm & continue**. Choose **None** for a table without a unique single-column key. Use `open_browser=False` to print the link without opening a tab.
@@ -51,8 +74,7 @@ import webbrowser
 
 schema = kurveclient.infer_schema("./data")
 print(len(schema.tables), len(schema.relationships))
-for link in schema.relationships:
-    print(f"{link.table}.{link.join} → {link.parent}.{link.parent_key}")
+kurveclient.show_graph(schema)
 webbrowser.open(schema.schema_graph_url)
 ```
 
@@ -91,7 +113,7 @@ y = data.training["outcome"]
 X_validation = data.validation[data.feature_columns]
 y_validation = data.validation["outcome"]
 X_scoring = data.scoring[data.feature_columns]
-print(data.graph["workspace"]["compute_graph_url"])
+kurveclient.show_graph(data)
 ```
 
 The training table stacks three historical cutoffs. Validation uses the next cutoff. Scoring contains one row per eligible entity at `as_of` and has no `outcome` column. Each table includes the entity key and cutoff for reference. No estimator runs during preparation.

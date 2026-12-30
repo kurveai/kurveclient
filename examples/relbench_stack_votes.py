@@ -104,6 +104,7 @@ with TemporaryDirectory() as folder:
         target, folder, lookback_days=3650, sample_size=sample_size, estimator=estimator
     )
 
+kurveclient.show_graph(result)
 scores = result.predictions
 assert "outcome" not in result.prod and scores.as_of.eq(cutoff).all()
 print("Holdout metrics", result.metrics)

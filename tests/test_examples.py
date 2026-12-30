@@ -16,9 +16,11 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 LIVE = os.getenv("KURVE_TEST_RELBENCH") == "1"
-LIVE_SETUP = "Install .[examples], sign in to Kurve and set KURVE_TEST_RELBENCH=1"
+LIVE_SETUP = "Install .[examples,learners], sign in to Kurve and set KURVE_TEST_RELBENCH=1"
+PREPARE_EXAMPLES = {"relbench_stack_learners", "relbench_avito_tasks", "olist_seller_churn"}
 PAPER = "https://arxiv.org/pdf/2407.20060#page=17"
 REFERENCES = {
+    "relbench_stack_learners": ("user-badge", "0.6343", "0.8886"),
     "relbench_stack": ("user-badge", "0.6343", "0.8886"),
     "relbench_stack_engagement": ("user-engagement", "0.6339", "0.9059"),
     "relbench_stack_votes": ("post-votes", "0.068", "0.065"),
@@ -34,7 +36,7 @@ def run_example(script):
         patch.dict(os.environ, {"KURVE_API_ENDPOINT": local}),
         patch("kurveclient.auth.API_BASE", local),
     ):
-        runpy.run_path(str(script), run_name="__main__")
+        return runpy.run_path(str(script), run_name="__main__")
 
 
 class TestExamples(unittest.TestCase):
@@ -55,6 +57,30 @@ class TestExamples(unittest.TestCase):
                 with self.subTest(name=path.stem), self.assertRaises(LoginReached):
                     run_example(path.with_suffix(".py"))
 
+    @unittest.skipUnless(find_spec("nbformat"), "Install .[examples]")
+    def test_rebuild_keeps_results_only_until_the_first_code_change(self):
+        import nbformat as nb
+        from scripts.build_notebooks import keep_outputs
+
+        old = nb.v4.new_notebook()
+        for index, code in enumerate(["x = 1", "y = 2", "print(x+y)"], 1):
+            output = nb.v4.new_output("stream", name="stdout", text="saved")
+            old.cells.append(nb.v4.new_code_cell(code, outputs=[output], execution_count=index))
+        new = nb.v4.new_notebook(
+            cells=[
+                nb.v4.new_markdown_cell("New introduction"),
+                nb.v4.new_code_cell("x = 1"),
+                nb.v4.new_code_cell("y = 3"),
+                nb.v4.new_code_cell("print(x+y)"),
+            ]
+        )
+        keep_outputs(old, new)
+        self.assertEqual(new.cells[1].outputs[0].text, "saved")
+        self.assertEqual(new.cells[1].execution_count, 1)
+        for cell in new.cells[2:]:
+            self.assertEqual(cell.outputs, [])
+            self.assertIsNone(cell.execution_count)
+
     def test_portable_pairs(self):
         scripts = {p.stem for p in EXAMPLES.glob("*.py") if p.read_text().startswith("# %%")}
         notebooks = {p.stem for p in EXAMPLES.glob("*.ipynb")}
@@ -63,17 +89,14 @@ class TestExamples(unittest.TestCase):
         for name in notebooks:
             with self.subTest(name=name):
                 code = (EXAMPLES / f"{name}.py").read_text()
-                method = (
-                    "prepare"
-                    if name in {"relbench_avito_tasks", "olist_seller_churn"}
-                    else "predict"
-                )
+                method = "prepare" if name in PREPARE_EXAMPLES else "predict"
                 self.assertLess(
                     code.index("kurveclient.login()"), code.index(f"kurveclient.{method}(")
                 )
+                self.assertIn("kurveclient.show_graph(", code)
                 self.assertNotIn("offline", code)
                 self.assertNotIn(".sample(", code)
-                if name.startswith("relbench_") and method == "predict":
+                if name.startswith("relbench_") and name != "relbench_avito_tasks":
                     self.assertIn("sample_size = None", code)
                     self.assertIn("sample_size=sample_size", code)
                 notebook = json.loads((EXAMPLES / f"{name}.ipynb").read_text())
@@ -86,7 +109,7 @@ class TestExamples(unittest.TestCase):
                     )
                     for token in (PAPER, *REFERENCES[name]):
                         self.assertIn(token, prose)
-                if name == "relbench_stack":
+                if name in {"relbench_stack", "relbench_stack_learners"}:
                     self.assertIn("lookback_days=3650", code)
                 if name == "olist_seller_churn":
                     self.assertIn("olistbr/brazilian-ecommerce", code)
@@ -161,6 +184,87 @@ class TestExamples(unittest.TestCase):
                         run_example(EXAMPLES / script)
                     task.get_db.assert_called_once_with(upto_test_timestamp=True)
 
+    @unittest.skipUnless(find_spec("relbench") and find_spec("catboost"), "Install .[examples]")
+    def test_badge_learners_share_rows_and_score_in_task_order(self):
+        import numpy as np
+        import pandas as pd
+        from sklearn.metrics import roc_auc_score
+
+        cutoff = pd.Timestamp("2021-01-01")
+        ids = np.arange(1201)  # Exercise both groups, including an uneven split.
+        labels = ids % 2
+
+        def snapshot(days):
+            date = cutoff - pd.Timedelta(days=days)
+            return pd.DataFrame(
+                {
+                    "Id": ids,
+                    "as_of": date,
+                    "event_date": date - pd.to_timedelta(ids + 1, unit="s"),
+                    "signal": labels * 0.8 + 0.1,
+                }
+            )
+
+        data = SimpleNamespace(
+            training=snapshot(180).assign(outcome=labels),
+            validation=snapshot(90).assign(outcome=labels),
+            scoring=snapshot(0),
+            feature_columns=["event_date", "signal"],
+            graph={"workspace": {"compute_graph_url": "example"}},
+        )
+        dataset = Mock(test_timestamp=cutoff)
+        task = dataset.load_task.return_value
+        task.time_col, task.entity_col, task.target_col = "date", "user", "earned"
+        task.get_db.return_value.table_dict = {}
+        test = pd.DataFrame({"date": cutoff, "user": ids, "earned": labels})
+        test = test.sample(frac=1, random_state=1)
+        task.get_table.return_value.df = test
+        task.evaluate.side_effect = lambda p: {"roc_auc": roc_auc_score(test.earned, p)}
+
+        observed = []
+
+        class Learner:
+            classes_ = [1, 0]  # The positive class need not be the last column.
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def fit(self, x, y):
+                observed.append([x, y])
+                return self
+
+            def predict_proba(self, x):
+                observed[-1].append(x)
+                return np.column_stack([x[:, 1], 1 - x[:, 1]])
+
+        modules = {
+            "tabpfn": SimpleNamespace(
+                TabPFNClassifier=SimpleNamespace(create_default_for_version=Learner)
+            ),
+            "tabpfn.constants": SimpleNamespace(ModelVersion=SimpleNamespace(V3="v3")),
+            "tabicl": SimpleNamespace(TabICLClassifier=Learner),
+        }
+        with (
+            patch("relbench.load_dataset", return_value=dataset),
+            patch("kurveclient.login"),
+            patch("kurveclient.prepare", return_value=data) as prepare,
+            patch("kurveclient.show_graph") as show_graph,
+            patch("catboost.CatBoostClassifier", Learner),
+            patch.dict(sys.modules, modules),
+        ):
+            result = run_example(EXAMPLES / "relbench_stack_learners.py")
+        prepare.assert_called_once()
+        show_graph.assert_called_once_with(data)
+        self.assertEqual(prepare.call_args.kwargs, {"lookback_days": 3650, "sample_size": None})
+        self.assertEqual(len(observed), 6)
+        for i, (train, y, score) in enumerate(observed):
+            self.assertEqual(train.shape, (2 * len(score), 2))
+            np.testing.assert_array_equal(train[:, 0], np.tile(score[:, 0], 2))
+            for actual, expected in zip((train, y, score), observed[i % 2]):
+                np.testing.assert_array_equal(actual, expected)
+        self.assertTrue(result["results"]["ROC AUC"].eq(1.0).all())
+        self.assertEqual(task.evaluate.call_count, 3)
+
     def test_synthetic_examples(self):
         import kurveclient
 
@@ -191,7 +295,7 @@ class TestExamples(unittest.TestCase):
                     env=dict(os.environ, PYTHONPATH=str(ROOT)),
                     capture_output=True,
                     text=True,
-                    timeout=900,
+                    timeout=7200 if script.stem == "relbench_stack_learners" else 900,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(result.stdout.strip())
@@ -203,6 +307,9 @@ class TestExamples(unittest.TestCase):
                     self.assertIn("user-visits", result.stdout)
                     self.assertIn("user-clicks", result.stdout)
                     self.assertIn("paper_RDL", result.stdout)
+                elif script.stem == "relbench_stack_learners":
+                    for expected in ("CatBoost", "TabPFN", "TabICL", "Paper test ROC AUC"):
+                        self.assertIn(expected, result.stdout)
                 elif script.stem.startswith("relbench_"):
                     self.assertIn("Generated", result.stdout)
                     self.assertIn("Holdout metrics", result.stdout)
@@ -221,7 +328,8 @@ class TestExamples(unittest.TestCase):
             with self.subTest(notebook=path.name), tempfile.TemporaryDirectory() as directory:
                 notebook = nbformat.read(path, as_version=4)
                 nbformat.validate(notebook)
-                NotebookClient(notebook, timeout=900, kernel_name="python3").execute(
+                timeout = 7200 if path.stem == "relbench_stack_learners" else 900
+                NotebookClient(notebook, timeout=timeout, kernel_name="python3").execute(
                     cwd=directory,
                     env=dict(os.environ, PYTHONPATH=str(ROOT)),
                 )

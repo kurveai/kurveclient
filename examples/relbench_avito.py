@@ -111,6 +111,7 @@ with TemporaryDirectory() as folder:
 data = result.data
 print(data)
 print("Features used by the model", result.features.shape[1])
+kurveclient.show_graph(result)
 
 # %% [markdown]
 # ## Check eligibility and inspect missing values
