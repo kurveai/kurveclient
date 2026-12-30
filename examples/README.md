@@ -1,22 +1,23 @@
 # Kurve examples
 
-Start with orders for a quick local prediction. Each row pairs an executable Python script with a notebook containing the same analysis. All examples call `kurveclient.login()` and use Kurve to plan editable graphs. Python builds features, trains and scores locally.
+Start with [Orders in Google Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/demo.ipynb) for a quick prediction. Each row pairs an executable Python script with a notebook containing the same analysis. All examples call `kurveclient.login()` and use Kurve to plan editable graphs. Python builds features in your runtime. The Modal example sends encoded features and historical labels through Kurve for hosted inference.
 
-| Question | Notebook | Terminal script | Result |
-| --- | --- | --- | --- |
-| Who will order in the next 30 days? | [Orders](demo.ipynb) | [demo.py](demo.py) | Probabilities and validation AUC |
-| How much will each customer spend? | [Revenue](revenue.ipynb) | [revenue.py](revenue.py) | A YAML sum target, prepared data and a baseline comparison |
-| Which active sellers will go 30 days without an order? | [Olist seller churn](olist_seller_churn.ipynb) | [olist_seller_churn.py](olist_seller_churn.py) | Churn probabilities and a recency baseline |
-| Who will earn a badge? | [Stack badges](relbench_stack.ipynb) | [relbench_stack.py](relbench_stack.py) | 90-day forecast and official user-badge test ROC AUC |
-| Which learner ranks badge earners best? | [Compare three learners](relbench_stack_learners.ipynb) | [relbench_stack_learners.py](relbench_stack_learners.py) | Test ROC AUC, average precision, log loss and runtime |
-| Who will contribute again? | [Stack engagement](relbench_stack_engagement.ipynb) | [relbench_stack_engagement.py](relbench_stack_engagement.py) | user-engagement test ROC AUC |
-| How many upvotes will a question receive? | [Stack upvotes](relbench_stack_votes.ipynb) | [relbench_stack_votes.py](relbench_stack_votes.py) | post-votes test MAE |
-| Which users will visit or click multiple ads? | [Avito benchmark tasks](relbench_avito_tasks.ipynb) | [relbench_avito_tasks.py](relbench_avito_tasks.py) | user-visits and user-clicks test ROC AUC |
-| Who will return to Avito in three days? | [Avito returns](relbench_avito.ipynb) | [relbench_avito.py](relbench_avito.py) | Custom forecast for prior visitors |
+| Question | Notebook | Google Colab | Terminal script | Result |
+| --- | --- | --- | --- | --- |
+| Who will order in the next 30 days? | [Orders](demo.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/demo.ipynb) | [demo.py](demo.py) | Probabilities and validation AUC |
+| How do Modal-hosted models compare with CatBoost? | [TabICL and KumoTabular](modal_tfm.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/modal_tfm.ipynb) | [modal_tfm.py](modal_tfm.py) | Holdout ROC AUC, log loss and order probabilities |
+| How much will each customer spend? | [Revenue](revenue.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/revenue.ipynb) | [revenue.py](revenue.py) | A YAML sum target, prepared data and a baseline comparison |
+| Which active sellers will go 30 days without an order? | [Olist seller churn](olist_seller_churn.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/olist_seller_churn.ipynb) | [olist_seller_churn.py](olist_seller_churn.py) | Churn probabilities and a recency baseline |
+| Who will earn a badge? | [Stack badges](relbench_stack.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/relbench_stack.ipynb) | [relbench_stack.py](relbench_stack.py) | 90-day forecast and official user-badge test ROC AUC |
+| Which learner ranks badge earners best? | [Compare three learners](relbench_stack_learners.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/relbench_stack_learners.ipynb) | [relbench_stack_learners.py](relbench_stack_learners.py) | Test ROC AUC, average precision, log loss and runtime |
+| Who will contribute again? | [Stack engagement](relbench_stack_engagement.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/relbench_stack_engagement.ipynb) | [relbench_stack_engagement.py](relbench_stack_engagement.py) | user-engagement test ROC AUC |
+| How many upvotes will a question receive? | [Stack upvotes](relbench_stack_votes.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/relbench_stack_votes.ipynb) | [relbench_stack_votes.py](relbench_stack_votes.py) | post-votes test MAE |
+| Which users will visit or click multiple ads? | [Avito benchmark tasks](relbench_avito_tasks.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/relbench_avito_tasks.ipynb) | [relbench_avito_tasks.py](relbench_avito_tasks.py) | user-visits and user-clicks test ROC AUC |
+| Who will return to Avito in three days? | [Avito returns](relbench_avito.ipynb) | [Open in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/relbench_avito.ipynb) | [relbench_avito.py](relbench_avito.py) | Custom forecast for prior visitors |
 
 ## Inspect the saved results
 
-Each notebook includes outputs from a completed run. `kurveclient.show_graph()` draws the joins used for the prediction and links to the original compute graph and schema. Run the notebook while signed in to generate links for your account. An example's saved graph may be private to the person who ran it.
+The local inference notebooks include saved results. The Modal example shows results from your run. `kurveclient.show_graph()` draws the joins used for the prediction and links to the original compute graph and schema. Run the notebook while signed in to generate links for your account. An example's saved graph may be private to the person who ran it.
 
 ## Terminal and Jupyter
 
@@ -36,6 +37,12 @@ python examples/relbench_avito.py
 
 For notebooks, run `python -m jupyterlab examples`, select a notebook and run all cells in order. With `kurveclient.predict()`, inspect `result.training`, `result.holdout`, `result.prod`, `result.model` and `result.predictions`. To keep the scores, use `result.predictions.to_parquet("predictions.parquet", index=False)`. The Avito benchmark notebook uses `prepare()` to share a feature graph across two tasks with labels from RelBench. Its predictions are in `task_predictions`.
 
+## Use a Modal-hosted tabular foundation model
+
+[Open the comparison in Colab](https://colab.research.google.com/github/kurveai/kurveclient/blob/main/examples/modal_tfm.ipynb) or run `python examples/modal_tfm.py` after installing the examples extra. A CPU runtime is enough. Sign in to demo.kurve.ai with a Kurve account that has hosted inference enabled. Kurve manages the Modal credentials.
+
+The example generates 180 synthetic customers, runs CatBoost locally and reuses the saved graph for TabICL and KumoTabular. Each hosted model incurs two inference requests, one for holdout and one for production. Running both uses four billable requests. You can remove a model from `models` before running the comparison. If hosted access is disabled, the notebook shows the local baseline and explains the missing access.
+
 ## Compare CatBoost, TabPFN and TabICL
 
 [Stack badge comparison](relbench_stack_learners.ipynb) calls `kurveclient.prepare()` once. All three learners use the same features, labeled snapshots and test users. The notebook installs missing comparison packages in the selected kernel. For a terminal run or a preconfigured kernel, install both extras first.
@@ -51,15 +58,15 @@ The default evaluates every test user. For local memory limits, each learner fit
 
 ## Google Colab
 
-Use a [local Jupyter runtime](https://research.google.com/colaboratory/local-runtimes.html) on the same computer as your browser. Kurve sign-in uses a callback on `127.0.0.1:9843`, which a remote runtime cannot receive from your local browser.
+1. Choose **Open in Colab** above, start a fresh hosted runtime and select **Runtime → Run all**. The first cell installs the client and the packages for that example from PyPI.
+2. Open the sign-in link shown in the output and sign in to Kurve. Enter the code from your own notebook within ten minutes and select **Connect Python**.
+3. Return to Colab. The waiting cell continues automatically. The session lasts up to eight hours in the current kernel. Sign in again after replacing the runtime.
 
-1. Install the examples extra in the local environment as shown above. If you received the examples ZIP, use the wheel installation instructions in its README.
-2. At [Google Colab](https://colab.research.google.com/), choose **File → Upload notebook** and select a notebook.
-3. Connect to your local Jupyter runtime, select **Runtime → Run all** and sign in when prompted.
+Your Colab runtime runs on Google's infrastructure. The hosted comparison also uses Kurve and Modal for inference. For private files that must stay on your computer, run Jupyter locally. Start with Orders or Revenue on a standard CPU runtime. Full RelBench runs may require more RAM, and the three-learner comparison benefits from a GPU.
 
 ## Where the data comes from
 
-Orders and revenue use reproducible synthetic data. Stack and Avito use [RelBench](https://pypi.org/project/relbench/) 3.x. `relbench.load_dataset()` downloads and caches the public dataset on first use, which can take several minutes. Allow a few GB of free disk space. After both datasets are cached, you can set `HF_HUB_OFFLINE=1` to reuse the cache without network checks.
+Orders and revenue use reproducible synthetic data. Stack and Avito use [RelBench](https://pypi.org/project/relbench/) 3.x. `relbench.load_dataset()` in RelBench 3.1 downloads and caches the public dataset on first use, which can take several minutes. Allow a few GB of free disk space. After both datasets are cached, you can set `HF_HUB_OFFLINE=1` to reuse the cache without network checks.
 
 The Stack badge and engagement examples pass all seven original tables and their columns to Kurve's client, using RelBench's database through the scoring date. Engagement adds an activity table for the combined target while keeping posts, comments and votes separate for features. The notebooks print the selected join paths. Allow several GB of free RAM and temporary disk space for the post and edit text.
 

@@ -3,17 +3,22 @@
 import hashlib
 import json
 import os
+import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import requests
 
 from .app import browser_code
+from ._device import authorize
 
 DEMO = "https://demo.kurve.ai"
 API_BASE = os.getenv("KURVE_API_ENDPOINT", DEMO).rstrip("/")
 TIMEOUT = (5, 45)
+# Hosted kernels get only an expiring SDK token, scoped to the current process and server.
+_device_sessions = {}
 
 
 def _config():
@@ -57,9 +62,32 @@ def _save_tokens(tokens):
     os.replace(tmp.name, path)
 
 
-def do_auth(*, force=False):
-    """Sign in with the browser on this machine, or reuse a valid Kurve session."""
+def _remote_kernel():
+    return "google.colab" in sys.modules or any(
+        os.getenv(name)
+        for name in (
+            "COLAB_RELEASE_TAG",
+            "COLAB_BACKEND_VERSION",
+            "KAGGLE_KERNEL_RUN_TYPE",
+            "JUPYTERHUB_USER",
+            "SSH_CONNECTION",
+        )
+    )
+
+
+def do_auth(*, force=False, device=None):
+    """Use browser approval for remote runtimes and loopback for desktop Python."""
     config = _config()
+    if device is None:
+        device = _remote_kernel() or API_BASE in _device_sessions
+    if device:
+        cached = _device_sessions.get(API_BASE)
+        if not force and cached and time.monotonic() < cached[1]:
+            return
+        _device_sessions.pop(API_BASE, None)
+        _device_sessions[API_BASE] = authorize(API_BASE, TIMEOUT)
+        return
+    _device_sessions.pop(API_BASE, None)
     if not force and config.is_file():
         response = requests.post(
             f"{API_BASE}/tokenstatus", json=_load_tokens(), timeout=TIMEOUT, allow_redirects=False
@@ -96,20 +124,30 @@ def do_auth(*, force=False):
         _save_tokens({key: tokens[key] for key in ("access_token", "refresh_token")})
 
 
-def login(*, force=False):
-    """Sign in to the selected server. Use force=True to bypass its cached session."""
-    do_auth(force=force)
+def login(*, force=False, device=None):
+    """Sign in to Kurve. Use device=True for a remote terminal or notebook.
+
+    Colab detects this automatically. Set device=False to use desktop loopback
+    or force=True to bypass a cached session.
+    """
+    do_auth(force=force, device=device)
     _signed_request(f"{API_BASE}/v1/whoami", "get").raise_for_status()
 
 
 def _signed_request(endpoint, method, payload=None, *, headers=None):
     if not endpoint.startswith(API_BASE + "/"):
         raise ValueError("Unexpected Kurve API origin.")
-    tokens = _load_tokens()
-    cookies = {
-        "jwt_access_cookie": tokens["access_token"],
-        "jwt_refresh_cookie": tokens["refresh_token"],
-    }
+    if API_BASE in _device_sessions:
+        token, expires = _device_sessions[API_BASE]
+        if time.monotonic() >= expires:
+            raise PermissionError("Python session expired. Run kurveclient.login() again.")
+        cookies = {"jwt_access_cookie": token}
+    else:
+        tokens = _load_tokens()
+        cookies = {
+            "jwt_access_cookie": tokens["access_token"],
+            "jwt_refresh_cookie": tokens["refresh_token"],
+        }
     kwargs = {}
     if payload is not None:
         kwargs = {
@@ -120,5 +158,7 @@ def _signed_request(endpoint, method, payload=None, *, headers=None):
         method, endpoint, cookies=cookies, timeout=TIMEOUT, allow_redirects=False, **kwargs
     )
     if response.status_code in (401, 403) or response.is_redirect:
+        if response.status_code == 401 and API_BASE in _device_sessions:
+            _device_sessions[API_BASE] = ("", 0)
         raise PermissionError("Check your access or sign in again with kurveclient.login().")
     return response

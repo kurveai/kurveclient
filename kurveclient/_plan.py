@@ -1,5 +1,9 @@
 """Declarative GraphReduce plans. Only schema profiles leave this process."""
 
+import hmac
+import json
+import os
+import tempfile
 import time
 import webbrowser
 from pathlib import Path
@@ -318,10 +322,30 @@ def _read(response, model):
         raise ValueError("Unsupported Kurve prediction plan or relationship check.") from exc
 
 
-def _post_response(path, payload):
+def _filter_id(where):
+    """Keep distinct filtered targets separate without disclosing the filter."""
+    # Keep a random key per server across logins. A plain digest would let a
+    # server guess low-cardinality values such as status codes.
+    path = auth._config().with_suffix(".filter-key")
+    if not path.exists():
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
+            tmp.write(os.urandom(32))
+            tmp.flush()
+            try:
+                os.link(tmp.name, path)
+            except FileExistsError:
+                pass  # A concurrent first run installed the key.
+    encoded = json.dumps(where, sort_keys=True).encode()
+    return hmac.digest(path.read_bytes(), encoded, "sha256").hex()
+
+
+def _post_response(path, payload, *, where=None):
     # Older clients require every timed row to have a parent. Older servers
     # ignore the capability and return the original, stricter plan.
     options = {"headers": {"X-Kurve-Nullable-Features": "1"}} if path == "/complete" else {}
+    if where:
+        options["headers"] = {"X-Kurve-Filter-Id": _filter_id(where)}
     response = auth._signed_request(
         f"{auth.API_BASE}/v1/client/inference{path}", "post", payload, **options
     )
@@ -454,6 +478,9 @@ def saved_plan(target, tables, days, compute_graph_id, *, inferred=None):
         raise ValueError("The server returned a different compute graph.")
     if saved.filtered != bool(target.get("where")):
         raise ValueError("The saved graph requires the original filter setting.")
+    filter_id = response.headers.get("X-Kurve-Filter-Id")
+    if isinstance(filter_id, str) and filter_id != _filter_id(target.get("where")):
+        raise ValueError("The saved graph requires the original local filter.")
     plan = saved.data
     if inferred is not None and (saved.workspace != inferred.workspace or plan != inferred.data):
         raise ValueError("The saved graph differs from the inferred relationships.")
@@ -482,7 +509,7 @@ def hosted_plan(target, tables, days, *, save_graphs, schema_graph_id=None, repo
         payload["schema_graph_id"] = schema_graph_id
     if save_graphs:
         payload.update(save_graphs=True, filtered=bool(target.get("where")))
-    response = _post_response("", payload)
+    response = _post_response("", payload, where=target.get("where") if save_graphs else None)
     challenge = _read(response, Proposed).data
     matched = response.headers.get("X-Kurve-Schema-Graph-Id")
     if isinstance(matched, str) and matched.isdecimal():

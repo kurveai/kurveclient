@@ -499,6 +499,7 @@ def predict(
     lookback_days=None,
     sample_size=None,
     estimator=None,
+    hosted_tfm=None,
     verbose=True,
 ):
     """Predict from a target dict or YAML path and a directory of CSV or Parquet.
@@ -506,8 +507,10 @@ def predict(
     Omit as_of to use the current UTC time. An explicit cutoff asserts complete data
     through that time for historical evaluation and production scoring.
     Set verbose=False to suppress progress in the terminal or notebook.
-    The server receives schema metadata and aggregate join statistics. All rows,
-    filter values and computation stay local. Hosted planning saves private
+    Planning sends schema metadata and aggregate join statistics. By default
+    features and training stay local. Opting into hosted_tfm="tabicl" or "kumo"
+    sends encoded feature rows and historical labels through Kurve to Modal for
+    holdout and production inference. Hosted planning saves private
     graph definitions by default. Set save_graphs=False for ephemeral planning
     or offline=True for local naming-based joins without a server.
     Every saved run fetches the latest SQL operations before execution.
@@ -521,6 +524,8 @@ def predict(
     from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
     from sklearn.metrics import log_loss, mean_absolute_error, roc_auc_score
 
+    from ._tfm import HostedTFM, hosted_estimator
+
     if type(verbose) is not bool:
         raise ValueError("verbose must be True or False.")
 
@@ -528,7 +533,18 @@ def predict(
         if verbose:
             print(f"[kurveclient] {message}", flush=True)
 
+    if isinstance(estimator, HostedTFM):
+        raise ValueError("Use hosted_tfm to explicitly request a remote model on each run.")
+    if hosted_tfm is not None and (offline or estimator is not None):
+        raise ValueError("hosted_tfm cannot be combined with offline=True or estimator.")
     t = target(Y, as_of, default_now=True)
+    binary = t["operation"] == "exists"
+    if hosted_tfm is not None:
+        estimator = hosted_estimator(hosted_tfm, binary)
+        report(
+            f"Hosted {hosted_tfm} inference sends encoded rows and historical labels "
+            "through Kurve to Modal."
+        )
     data = _history(
         t,
         path_to_data,
@@ -554,7 +570,6 @@ def predict(
     validation_X = _model_features(data.validation, dtypes)[cols]
     validation_y = data.validation["outcome"]
     validation_ids = data.validation[data.entity_column]
-    binary = t["operation"] == "exists"
     if binary and y.nunique() != 2:
         raise ValueError("Both label classes are required before the validation cutoff.")
     if estimator is None:
@@ -566,7 +581,12 @@ def predict(
             return model.predict_proba(frame)[:, list(model.classes_).index(1)]
         return model.predict(frame)
 
-    report(f"Training {type(estimator).__name__} with {len(cols):,} model inputs.")
+    if hosted_tfm is not None:
+        # Check the larger refit context before starting a billed validation call.
+        estimator.check_size(len(y) + len(validation_y), len(cols))
+        report(f"Preparing {hosted_tfm} context with {len(cols):,} model inputs.")
+    else:
+        report(f"Training {type(estimator).__name__} with {len(cols):,} model inputs.")
     before = clone(estimator).fit(X, y)
     report("Evaluating on the chronological holdout.")
     pred = score(before, validation_X)
@@ -591,7 +611,10 @@ def predict(
     else:
         report(f"Holdout MAE {metrics['mae']:.4f}")
     full_X = pd.concat([X, validation_X], ignore_index=True)
-    report(f"Refitting on all {len(full_X):,} labeled rows.")
+    if hosted_tfm is not None:
+        report(f"Using all {len(full_X):,} labeled rows as production context.")
+    else:
+        report(f"Refitting on all {len(full_X):,} labeled rows.")
     final = clone(estimator).fit(full_X, pd.concat([y, validation_y], ignore_index=True))
     del before, full_X, X, validation_X
     data = data.materialize()
@@ -608,11 +631,17 @@ def predict(
         }
     )
     report(f"Predicting on {len(scoring_X):,} _prod rows.")
+    if hosted_tfm is not None:
+        # One remote call returns both outputs. Never submit the production set twice.
+        predictions, probabilities = final._infer(scoring_X)
+    else:
+        predictions = final.predict(scoring_X)
+        probabilities = score(final, scoring_X) if binary else None
     preds = pd.DataFrame(
-        {key: scoring_ids, "as_of": data.scoring["as_of"], "prediction": final.predict(scoring_X)}
+        {key: scoring_ids, "as_of": data.scoring["as_of"], "prediction": predictions}
     )
     if binary:
-        preds["probability"] = score(final, scoring_X)
+        preds["probability"] = probabilities
     features = scoring_X.set_index(preds[key])
     report(f"Done. Generated {len(preds):,} predictions.")
     return Prediction(preds, metrics, data.graph, t, features, final, val, data)

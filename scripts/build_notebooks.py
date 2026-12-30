@@ -8,33 +8,27 @@ import nbformat as nb
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 SETUP = """## Run this example
 
-Sign in to [demo.kurve.ai](https://demo.kurve.ai) when prompted. Kurve plans the graph
-on demo. Your Python kernel builds the datasets, trains the model and scores predictions.
+**Google Colab** · Use a fresh runtime and choose **Runtime → Run all**. The first cell
+installs the packages. Open the Kurve sign-in link, enter the code shown in this
+notebook and select **Connect Python**. Return here to see the results.
 
-**Jupyter** · Select the kernel where you installed the client and its examples extra.
+**Jupyter** · Select a kernel with `kurveclient[examples]` installed and run all cells.
 
-**Colab** · Connect to a [local Jupyter runtime](https://research.google.com/colaboratory/local-runtimes.html)
-on the same computer as your browser so sign-in can complete. Install the
-examples extra there before running the notebook."""
+Kurve plans the graph on [demo.kurve.ai](https://demo.kurve.ai). """
+LOCAL = """Your Python runtime
+builds the datasets, trains the model and scores predictions. In hosted Colab that
+work runs on Google's infrastructure. Only approve codes from a runtime you trust."""
+HOSTED = """DuckDB builds features
+in your runtime. The CSVs stay there. For hosted inference, Kurve forwards
+encoded feature rows and historical labels to Modal. This example uses only
+synthetic data. Only approve codes from a runtime you trust."""
 COLAB = """import importlib.util
 import subprocess
 import sys
-from pathlib import Path
 
 if "google.colab" in sys.modules:
-    packages = []
-    if importlib.util.find_spec("kurveclient") is None:
-        from google.colab import files
-
-        wheels = list(Path.cwd().glob("kurveclient-*.whl"))
-        if not wheels:
-            print("Select the kurveclient .whl file.")
-            wheels = [Path(name) for name in files.upload() if name.endswith(".whl")]
-        if len(wheels) != 1 or not wheels[0].name.startswith("kurveclient-"):
-            raise ValueError("Provide exactly one kurveclient wheel.")
-        packages.append(str(wheels[0].resolve()))
-    if packages:
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *packages])"""
+    packages = {packages!r}
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *packages])"""
 
 
 def render(script):
@@ -48,15 +42,15 @@ def render(script):
             cells.append(nb.v4.new_markdown_cell(text.strip()))
         else:
             cells.append(nb.v4.new_code_cell(source.strip()))
-    setup = COLAB
+    packages = ["kurveclient>=0.3.0,<0.4"]
     if script.stem.startswith("relbench_"):
-        setup = setup.replace(
-            "packages = []", 'packages = ["relbench>=3.0.1,<4", "catboost>=1.2.8,<2"]'
-        )
+        packages.extend(["relbench>=3.0.1,<4", "catboost>=1.2.8,<2"])
     elif script.stem == "olist_seller_churn":
-        setup = setup.replace(
-            "packages = []", 'packages = ["kagglehub>=0.3.5,<2", "catboost>=1.2.8,<2"]'
-        )
+        packages.extend(["kagglehub>=0.3.5,<2", "catboost>=1.2.8,<2"])
+    elif script.stem == "modal_tfm":
+        packages.append("catboost>=1.2.8,<2")
+    instructions = SETUP + (HOSTED if script.stem == "modal_tfm" else LOCAL)
+    setup = COLAB.format(packages=packages)
     if script.stem == "relbench_stack_learners":
         requirements = (EXAMPLES.parent / "requirements-learners.txt").read_text().splitlines()
         setup += f"""
@@ -68,7 +62,7 @@ learners = {requirements!r}
 missing = [s for s in learners if importlib.util.find_spec(Requirement(s).name) is None]
 if missing:
     subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])"""
-    cells[1:1] = [nb.v4.new_markdown_cell(SETUP), nb.v4.new_code_cell(setup)]
+    cells[1:1] = [nb.v4.new_markdown_cell(instructions), nb.v4.new_code_cell(setup)]
     for i, cell in enumerate(cells):
         cell.id = f"step-{i:02d}"
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}

@@ -470,6 +470,9 @@ class TestPredict(TestCase):
         }
         response = Mock(status_code=200)
         response.json.return_value = {"data": plan, "workspace": WORKSPACE}
+        config = patch.object(auth, "_config", return_value=self.path / "config.json")
+        config.start()
+        self.addCleanup(config.stop)
         spec = dict(Y, where={"orders.status": "private-filter-value"})
         saved = _saved_response(plan, filtered=True)
         challenge.headers = {"X-Kurve-Schema-Graph-Id": "7"}
@@ -499,11 +502,20 @@ class TestPredict(TestCase):
             {"tables", "target", "lookback_days", "save_graphs", "filtered", "plan_version"},
         )
         self.assertTrue(payload["save_graphs"] and payload["filtered"])
+        tag = send.call_args_list[0].kwargs["headers"]["X-Kurve-Filter-Id"]
+        self.assertRegex(tag, r"^[0-9a-f]{64}$")
+        self.assertNotIn("private-filter-value", str(send.call_args_list))
+        saved.headers = {"X-Kurve-Filter-Id": tag}
+        with patch.object(auth, "_signed_request", return_value=saved):
+            other = dict(Y, where={"orders.status": "different"})
+            with self.assertRaisesRegex(ValueError, "original local filter"):
+                k.prepare(other, self.path, compute_graph_id=9)
         with patch.object(
             auth, "_signed_request", side_effect=[challenge, response, saved]
         ) as send:
             prepared = k.prepare(spec, self.path, schema_graph_id=7)
             self.assertEqual(send.call_args_list[0].args[2]["schema_graph_id"], 7)
+            self.assertEqual(send.call_args_list[0].kwargs["headers"]["X-Kurve-Filter-Id"], tag)
             self.assertEqual(prepared.graph["workspace"]["graph_id"], 7)
         with patch.object(auth, "_signed_request", side_effect=[challenge, response]):
             with self.assertRaisesRegex(ValueError, "different schema"):

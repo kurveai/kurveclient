@@ -84,7 +84,9 @@ class TestExamples(unittest.TestCase):
     def test_portable_pairs(self):
         scripts = {p.stem for p in EXAMPLES.glob("*.py") if p.read_text().startswith("# %%")}
         notebooks = {p.stem for p in EXAMPLES.glob("*.ipynb")}
-        self.assertTrue({"demo", "revenue", "olist_seller_churn", *REFERENCES} <= notebooks)
+        self.assertTrue(
+            {"demo", "revenue", "modal_tfm", "olist_seller_churn", *REFERENCES} <= notebooks
+        )
         self.assertEqual(scripts, notebooks)
         for name in notebooks:
             with self.subTest(name=name):
@@ -121,7 +123,12 @@ class TestExamples(unittest.TestCase):
                 ]
                 for cell in cells:
                     compile("".join(cell["source"]), name, "exec")
-                self.assertIn("google.colab", "".join(cells[0]["source"]))
+                setup = "".join(cells[0]["source"])
+                self.assertIn("google.colab", setup)
+                self.assertIn("kurveclient>=0.3.0", setup)
+                self.assertNotIn("files.upload", setup)
+                url = "https://colab.research.google.com/github/kurveai/kurveclient/blob/main"
+                self.assertIn(f"{url}/examples/{name}.ipynb", (EXAMPLES / "README.md").read_text())
                 sources = [
                     block.split("\n", 1)[1].strip()
                     for block in code.split("# %%")[1:]
@@ -378,6 +385,8 @@ class TestExamples(unittest.TestCase):
     @unittest.skipUnless(LIVE, LIVE_SETUP)
     def test_terminal(self):
         for script in sorted(EXAMPLES.glob("*.py")):
+            if script.stem == "modal_tfm":  # Live RelBench tests must not incur GPU charges.
+                continue
             if not script.read_text().startswith("# %%"):
                 continue
             with self.subTest(script=script.name), tempfile.TemporaryDirectory() as directory:
@@ -418,6 +427,8 @@ class TestExamples(unittest.TestCase):
         from nbclient import NotebookClient
 
         for path in sorted(EXAMPLES.glob("*.ipynb")):
+            if path.stem == "modal_tfm":
+                continue
             with self.subTest(notebook=path.name), tempfile.TemporaryDirectory() as directory:
                 notebook = nbformat.read(path, as_version=4)
                 nbformat.validate(notebook)

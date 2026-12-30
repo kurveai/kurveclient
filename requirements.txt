@@ -1,6 +1,6 @@
 bs4
 duckdb==1.2.2
-numpy>=1.26,<2
+numpy>=1.26,<3
 pandas>=2.2,<3
 pyarrow>=16,<24
 pydantic>=2,<3
