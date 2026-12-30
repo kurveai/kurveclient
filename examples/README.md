@@ -65,11 +65,13 @@ The Stack badge and engagement examples pass all seven original tables and their
 
 ## Olist seller churn
 
-The [Olist notebook](olist_seller_churn.ipynb) reads sellers, orders and order items from [Olist on Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce). Set `OLIST_DATA_DIR` to an extracted CSV directory or let the example check `data/olist` and `/usr/local/lake/olist`. If neither contains those files, KaggleHub downloads the dataset. You can also download the ZIP from Kaggle and point the example at the extracted directory.
+The [Olist notebook](olist_seller_churn.ipynb) reads all nine CSVs from [Olist on Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce). Set `OLIST_DATA_DIR` to an extracted CSV directory or let the example check `data/olist` and `/usr/local/lake/olist`. If neither contains those files, KaggleHub downloads the dataset. You can also download the ZIP from Kaggle and point the example at the extracted directory.
 
 ```bash
 OLIST_DATA_DIR=/usr/local/lake/olist python examples/olist_seller_churn.py
 ```
+
+The graph links sellers to locations, purchases, item lines, new customers, new products, new categories, payments, reviews and low ratings. The notebook shows the row and feature counts for each table. Shared orders count once per seller. Only single-seller orders contribute payments at approval time and reviews at answer time.
 
 Following the [RelArena task](https://github.com/PriorLabs/relarena/blob/main/examples/olist_seller_churn.yaml), a seller must have an order in the preceding 30 days to qualify. A seller with no order in the next 30 days counts as churned. The example reuses one saved graph with `prepare()` to select active sellers at each cutoff. It validates on May 15, 2018 and tests on June 15, 2018. Olist has no score in the RelBench paper. Compare the model with the time since the last order.
 

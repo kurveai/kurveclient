@@ -26,7 +26,7 @@ kurveclient.auth.API_BASE = os.environ["KURVE_API_ENDPOINT"]
 kurveclient.login()
 
 # %% [markdown]
-# ## Find the three original CSVs
+# ## Read all nine original CSVs
 #
 # Use a local copy of [Olist's Brazilian E-Commerce dataset on Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce).
 # Set `OLIST_DATA_DIR` to an extracted folder or place the CSVs in
@@ -38,6 +38,12 @@ files = {
     "sellers": "olist_sellers_dataset.csv",
     "orders": "olist_orders_dataset.csv",
     "items": "olist_order_items_dataset.csv",
+    "customers": "olist_customers_dataset.csv",
+    "products": "olist_products_dataset.csv",
+    "categories": "product_category_name_translation.csv",
+    "geolocation": "olist_geolocation_dataset.csv",
+    "reviews": "olist_order_reviews_dataset.csv",
+    "payments": "olist_order_payments_dataset.csv",
 }
 
 
@@ -58,53 +64,153 @@ if missing:
     raise FileNotFoundError(
         f"Missing {missing} in {data_dir}. Set OLIST_DATA_DIR to the CSV folder."
     )
-print("Reading Olist from", data_dir)
+print("Olist files found", len(files))
 
 # %% [markdown]
-# ## Count a purchase once per seller
+# ## Separate seller orders from line items
 #
-# An order can contain several items and involve several sellers. Join
-# the purchase time to each line, then group by seller and order.
-# Delivery dates, reviews and final order status are unavailable at
-# purchase time and stay out of the graph.
+# A shared order counts once for each participating seller. Keep the
+# individual lines for item prices and freight charges. In the graph,
+# `purchases.amount` is merchandise revenue and `order_items.amount` is
+# freight per line. Only the label check needs the full purchase log.
 
 # %%
-sellers = pd.read_csv(data_dir / files["sellers"], usecols=["seller_id"])
-orders = pd.read_csv(
-    data_dir / files["orders"],
-    usecols=["order_id", "order_purchase_timestamp"],
-    parse_dates=["order_purchase_timestamp"],
-).rename(columns={"order_purchase_timestamp": "purchased_at"})
-items = pd.read_csv(
-    data_dir / files["items"], usecols=["order_id", "seller_id", "price", "freight_value"]
-)
-lines = items.merge(orders, on="order_id", how="left", validate="many_to_one")
-assert lines.purchased_at.notna().all() and lines.seller_id.isin(sellers.seller_id).all()
-purchases = (
-    lines.groupby(["seller_id", "order_id"], as_index=False)
-    .agg(
-        purchased_at=("purchased_at", "first"),
-        item_count=("price", "size"),
-        amount=("price", "sum"),
-        freight=("freight_value", "sum"),
-    )
-    .drop(columns="order_id")
-)
 window = pd.Timedelta(days=30)
 validation_date = pd.Timestamp("2018-05-15")
 test_date = pd.Timestamp("2018-06-15")
 assert validation_date + window <= test_date
+
+
+def read(name, columns, **options):
+    return pd.read_csv(data_dir / files[name], usecols=columns.split(), **options)
+
+
+sellers = read("sellers", "seller_id seller_zip_code_prefix")
+orders = read(
+    "orders",
+    "order_id customer_id order_purchase_timestamp order_approved_at",
+    parse_dates=["order_purchase_timestamp", "order_approved_at"],
+).rename(columns={"order_purchase_timestamp": "purchased_at"})
+lines = read("items", "order_id seller_id product_id price freight_value")
+purchases = (
+    lines.groupby(["seller_id", "order_id"], as_index=False)
+    .agg(quantity=("price", "size"), amount=("price", "sum"))
+    .merge(orders, on="order_id", how="left", validate="many_to_one")
+)
+assert purchases.purchased_at.notna().all() and purchases.seller_id.isin(sellers.seller_id).all()
 assert purchases.purchased_at.max() >= test_date + window
-print(f"{len(sellers):,} sellers and {len(purchases):,} seller orders")
+past = purchases.loc[purchases.purchased_at < test_date]
+items = lines.merge(
+    past[["order_id", "seller_id", "purchased_at"]],
+    on=["order_id", "seller_id"],
+    validate="many_to_one",
+)
+print(f"{len(sellers):,} sellers and {len(past):,} seller orders before the cutoff")
+
+# %% [markdown]
+# ## Track customer acquisition and catalog growth
+#
+# Olist assigns a new customer ID per order. Use the persistent buyer ID
+# to count a customer only once per seller. Use the same first-sale rule
+# for each product and each translated category. Missing categories have
+# no category event. Their items still count toward sales.
+
+# %%
+customers = read("customers", "customer_id customer_unique_id")
+buyers = past.merge(customers, on="customer_id", validate="many_to_one")
+products = read("products", "product_id product_category_name")
+categories = read("categories", "product_category_name product_category_name_english")
+catalog = products.merge(
+    categories, on="product_category_name", how="left", validate="many_to_one"
+)
+sales = items.merge(catalog, on="product_id", how="left", validate="many_to_one")
+
+
+def first_sales(frame, key):
+    first = frame.groupby(["seller_id", key], as_index=False).purchased_at.min()
+    return first[["seller_id", "purchased_at"]]
+
+
+# %% [markdown]
+# ## Date payments and reviews when they become observable
+#
+# A payment or review covers the whole order. For these events, use
+# only orders tied to one seller. Use approval time as a proxy for
+# payment availability and the answer time for feedback. Track reviews
+# of one or two stars separately. No final order status enters the graph.
+
+# %%
+single = past.loc[~past.order_id.duplicated(keep=False)]
+payments = (
+    read("payments", "order_id payment_value")
+    .merge(
+        single[["order_id", "seller_id", "purchased_at", "order_approved_at"]],
+        on="order_id",
+        validate="many_to_one",
+    )
+    .rename(columns={"payment_value": "amount", "order_approved_at": "approved_at"})
+)
+payments = payments.loc[
+    payments.approved_at.between(payments.purchased_at, test_date, inclusive="left")
+]
+reviews = (
+    read(
+        "reviews",
+        "order_id review_score review_answer_timestamp",
+        parse_dates=["review_answer_timestamp"],
+    )
+    .merge(
+        single[["order_id", "seller_id", "purchased_at"]], on="order_id", validate="many_to_one"
+    )
+    .rename(columns={"review_answer_timestamp": "answered_at"})
+)
+reviews = reviews.loc[
+    reviews.answered_at.between(reviews.purchased_at, test_date, inclusive="left")
+].copy()
+reviews["duration_seconds"] = (reviews.answered_at - reviews.purchased_at).dt.total_seconds()
+
+# %% [markdown]
+# ## Add seller locations and assemble the graph inputs
+#
+# Treat seller location as static. Use the median coordinates for each
+# postal prefix so that a location lookup can never multiply sellers.
+# Each dated table has its own clock. Kurve restricts its history to
+# events before the cutoff for each snapshot.
+
+# %%
+locations = read("geolocation", "geolocation_zip_code_prefix geolocation_lat geolocation_lng")
+locations = (
+    locations.groupby("geolocation_zip_code_prefix", as_index=False)
+    .median()
+    .rename(columns={"geolocation_zip_code_prefix": "location_id"})
+)
+sellers["location_id"] = sellers.seller_zip_code_prefix.where(
+    sellers.seller_zip_code_prefix.isin(locations.location_id)
+).astype("Int64")
+
+tables = {
+    "sellers": sellers[["seller_id", "location_id"]],
+    "locations": locations,
+    "purchases": past[["seller_id", "purchased_at", "quantity", "amount"]],
+    "order_items": items[["seller_id", "purchased_at", "price", "freight_value"]].rename(
+        columns={"freight_value": "amount"}
+    ),
+    "new_customers": first_sales(buyers, "customer_unique_id"),
+    "new_products": first_sales(sales, "product_id"),
+    "new_categories": first_sales(sales, "product_category_name_english"),
+    "payments": payments[["seller_id", "approved_at", "amount"]],
+    "reviews": reviews[["seller_id", "answered_at", "duration_seconds"]],
+    "low_reviews": reviews.loc[reviews.review_score <= 2, ["seller_id", "answered_at"]],
+}
 
 # %% [markdown]
 # ## Generate historical snapshots with one editable graph
 #
 # Kurve's `exists` outcome is a repeat order. Churn is its complement.
-# We use `prepare()` to restrict every snapshot to recently active sellers
-# before training. Each call provides four labeled cutoffs plus a scoring
-# table. Move forward four windows at a time and reuse the saved graph.
-# No purchase after the test cutoff goes into Kurve's input directory.
+# Each `prepare()` call builds four labeled snapshots and a scoring
+# table. Reuse the same graph and advance four windows at a time.
+# Check how many features come from each source before selecting the
+# active sellers for training. The test period stays out of the graph.
 
 # %%
 target = {
@@ -114,15 +220,14 @@ target = {
     "operation": "exists",
     "horizon": "30d",
 }
-past = purchases.loc[purchases.purchased_at < test_date]
 train_dates = pd.date_range(
     start=validation_date - window, end=past.purchased_at.min(), freq=-window
 )[::-1]
 batches = []
 graph_id = None
 with TemporaryDirectory() as folder:
-    sellers.to_parquet(Path(folder) / "sellers.parquet", index=False)
-    past.to_parquet(Path(folder) / "purchases.parquet", index=False)
+    for name, frame in tables.items():
+        frame.to_parquet(Path(folder) / f"{name}.parquet", index=False)
     for first in train_dates[::4]:
         end = min(first + 4 * window, validation_date)
         batch = kurveclient.prepare(target, folder, as_of=end, compute_graph_id=graph_id)
@@ -143,6 +248,13 @@ assert set(history.as_of) == set(train_dates)
 assert not history.duplicated(["seller_id", "as_of"]).any()
 assert validation.as_of.eq(validation_date).all() and test.scoring.as_of.eq(test_date).all()
 assert "outcome" not in test.scoring
+prefixes = {"entity": "sellers"}
+prefixes.update({prefix: src["table"] for prefix, src in test.graph["sources"].items()})
+assert set(prefixes.values()) == set(tables), test.graph["skipped"]
+print(f"{'Table':14} {'Rows':>9} {'Features':>9}")
+for prefix, name in prefixes.items():
+    count = sum(column.startswith(f"{prefix}_") for column in test.feature_columns)
+    print(f"{name:14} {len(tables[name]):>9,} {count:>9}")
 print("Graph features", len(test.feature_columns))
 
 # %% [markdown]

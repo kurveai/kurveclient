@@ -129,6 +129,99 @@ class TestExamples(unittest.TestCase):
                 ]
                 self.assertEqual(sources, ["".join(c["source"]) for c in cells[1:]])
 
+    @unittest.skipUnless(find_spec("catboost"), "Install .[examples]")
+    def test_olist_sources_respect_seller_and_event_time(self):
+        import pandas as pd
+
+        class InputsChecked(Exception):
+            pass
+
+        def check_inputs(target, folder, **kwargs):
+            self.assertEqual(target["event"], "purchases.purchased_at")
+            tables = {p.stem: pd.read_parquet(p) for p in Path(folder).glob("*.parquet")}
+            self.assertEqual(len(tables["sellers"]), 2)
+            self.assertEqual(tables["locations"].geolocation_lat.tolist(), [3.0])
+            self.assertEqual(len(tables["order_items"]), 5)
+            orders = tables["purchases"]
+            self.assertEqual(len(orders), 4)
+            self.assertEqual(orders.loc[orders.quantity == 2, "amount"].tolist(), [30])
+            # A returning buyer and repeat products count once per seller.
+            for name in ("new_customers", "new_products", "new_categories"):
+                first = tables[name].set_index("seller_id").purchased_at
+                self.assertEqual(
+                    first.to_dict(),
+                    {"a": pd.Timestamp("2018-03-01"), "b": pd.Timestamp("2018-04-01")},
+                )
+                self.assertEqual(len(first), 2)
+            # Both shared and late events must stay out of seller-level feedback.
+            payments = tables["payments"]
+            self.assertEqual(payments.amount.tolist(), [35])
+            self.assertEqual(payments.approved_at.tolist(), [pd.Timestamp("2018-03-02")])
+            reviews = tables["reviews"]
+            self.assertEqual(reviews.answered_at.tolist(), [pd.Timestamp("2018-03-05")])
+            self.assertEqual(reviews.duration_seconds.tolist(), [4 * 86400])
+            self.assertEqual(tables["low_reviews"].seller_id.tolist(), ["a"])
+            raise InputsChecked
+
+        with tempfile.TemporaryDirectory() as tmp:
+
+            def write(name, header, *rows):
+                filename = (
+                    "product_category_name_translation"
+                    if name == "categories"
+                    else f"olist_{name}_dataset"
+                )
+                Path(tmp, filename + ".csv").write_text("\n".join((header, *rows)) + "\n")
+
+            write("sellers", "seller_id,seller_zip_code_prefix", "a,123", "b,123")
+            write(
+                "geolocation",
+                "geolocation_zip_code_prefix,geolocation_lat,geolocation_lng",
+                "123,2,4",
+                "123,4,6",
+            )
+            write(
+                "orders",
+                "order_id,customer_id,order_purchase_timestamp,order_approved_at",
+                "1,c1,2018-03-01,2018-03-02",
+                "2,c2,2018-04-01,2018-04-02",
+                "3,c3,2018-06-14,2018-06-15",
+                "4,c4,2018-08-01,2018-08-02",
+            )
+            write(
+                "order_items",
+                "order_id,seller_id,product_id,price,freight_value",
+                "1,a,p,10,2",
+                "1,a,p,20,3",
+                "2,a,p,15,2",
+                "2,b,p,25,1",
+                "3,a,p,5,1",
+                "4,b,q,10,1",
+            )
+            write("customers", "customer_id,customer_unique_id", "c1,x", "c2,x", "c3,x", "c4,y")
+            write("products", "product_id,product_category_name", "p,livros", "q,jogos")
+            write(
+                "categories",
+                "product_category_name,product_category_name_english",
+                "livros,books",
+                "jogos,games",
+            )
+            write("order_payments", "order_id,payment_value", "1,35", "2,43", "3,6")
+            write(
+                "order_reviews",
+                "order_id,review_score,review_answer_timestamp",
+                "1,2,2018-03-05",
+                "2,1,2018-04-08",
+                "3,2,2018-06-20",
+            )
+            with (
+                patch.dict(os.environ, {"OLIST_DATA_DIR": tmp}),
+                patch("kurveclient.login"),
+                patch("kurveclient.prepare", side_effect=check_inputs),
+                self.assertRaises(InputsChecked),
+            ):
+                run_example(EXAMPLES / "olist_seller_churn.py")
+
     @unittest.skipUnless(find_spec("relbench") and find_spec("catboost"), "Install .[examples]")
     def test_stack_examples_keep_original_tables_and_keys(self):
         import pandas as pd
