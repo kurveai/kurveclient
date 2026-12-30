@@ -71,6 +71,7 @@ with TemporaryDirectory() as folder:
     target.write_text(target_yaml)
     result = kurveclient.predict(target, path)
 
+kurveclient.show_graph(result)
 data = result.data
 X_train = data.training[data.feature_columns]
 y_train = data.training["outcome"]

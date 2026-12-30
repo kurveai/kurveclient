@@ -1,4 +1,4 @@
-"""Build clean Jupyter notebooks from the examples' Python percent cells."""
+"""Build Jupyter notebooks from the examples' Python percent cells."""
 
 import argparse
 from pathlib import Path
@@ -83,6 +83,19 @@ def sources(notebook):
     return [(cell.cell_type, cell.source) for cell in notebook.cells if cell.source.strip()]
 
 
+def keep_outputs(previous, current):
+    """Copy the unchanged prefix of executable cells, ignoring prose edits."""
+
+    def code_cells(notebook):
+        return (c for c in notebook.cells if c.cell_type == "code" and c.source.strip())
+
+    for old, new in zip(code_cells(previous), code_cells(current)):
+        if old.source != new.source:
+            break
+        new.outputs = old.outputs
+        new.execution_count = old.execution_count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Fail if any notebook is stale.")
@@ -98,6 +111,13 @@ def main():
             ):
                 raise SystemExit(f"Run python scripts/build_notebooks.py to update {path.name}")
         else:
+            if path.exists():
+                previous = nb.read(path, as_version=4)
+                current = nb.reads(content, as_version=4)
+                if sources(previous) == sources(current):
+                    continue
+                keep_outputs(previous, current)
+                content = nb.writes(current) + "\n"
             path.write_text(content)
 
 

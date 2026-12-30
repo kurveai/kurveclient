@@ -14,6 +14,10 @@ Start with orders for a quick local prediction. Each row pairs an executable Pyt
 | Which users will visit or click multiple ads? | [Avito benchmark tasks](relbench_avito_tasks.ipynb) | [relbench_avito_tasks.py](relbench_avito_tasks.py) | user-visits and user-clicks test ROC AUC |
 | Who will return to Avito in three days? | [Avito returns](relbench_avito.ipynb) | [relbench_avito.py](relbench_avito.py) | Custom forecast for prior visitors |
 
+## Inspect the saved results
+
+Each notebook includes outputs from a completed run. `kurveclient.show_graph()` draws the joins used for the prediction and links to the original compute graph and schema. Run the notebook while signed in to generate links for your account. An example's saved graph may be private to the person who ran it.
+
 ## Terminal and Jupyter
 
 From the repository root, use a fresh Python 3.12 environment. The examples extra adds RelBench, KaggleHub, CatBoost and Jupyter. Sign in with a browser on the same machine as Python when prompted.
@@ -88,7 +92,7 @@ To run an example against another deployment, edit the `KURVE_API_ENDPOINT` assi
 
 ## Updating an example
 
-Edit the `.py` source using `# %%` and `# %% [markdown]` cells. Regenerate the notebooks from the repository root. The builder adds the Colab setup and leaves outputs and execution counts empty.
+Edit the `.py` source using `# %%` and `# %% [markdown]` cells. Regenerate the notebooks from the repository root. The builder keeps outputs for unchanged code cells. It clears results starting at the first changed code cell. Rerun that notebook before committing, and review the outputs for local paths and private information.
 
 ```bash
 python scripts/build_notebooks.py

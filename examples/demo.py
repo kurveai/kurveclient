@@ -76,6 +76,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as folder:
         generate(Path(folder))
         result = kurveclient.predict(target, folder)
+    kurveclient.show_graph(result)
 
 # %% [markdown]
 # ## Inspect the production dataset and scores

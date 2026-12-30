@@ -57,6 +57,30 @@ class TestExamples(unittest.TestCase):
                 with self.subTest(name=path.stem), self.assertRaises(LoginReached):
                     run_example(path.with_suffix(".py"))
 
+    @unittest.skipUnless(find_spec("nbformat"), "Install .[examples]")
+    def test_rebuild_keeps_results_only_until_the_first_code_change(self):
+        import nbformat as nb
+        from scripts.build_notebooks import keep_outputs
+
+        old = nb.v4.new_notebook()
+        for index, code in enumerate(["x = 1", "y = 2", "print(x+y)"], 1):
+            output = nb.v4.new_output("stream", name="stdout", text="saved")
+            old.cells.append(nb.v4.new_code_cell(code, outputs=[output], execution_count=index))
+        new = nb.v4.new_notebook(
+            cells=[
+                nb.v4.new_markdown_cell("New introduction"),
+                nb.v4.new_code_cell("x = 1"),
+                nb.v4.new_code_cell("y = 3"),
+                nb.v4.new_code_cell("print(x+y)"),
+            ]
+        )
+        keep_outputs(old, new)
+        self.assertEqual(new.cells[1].outputs[0].text, "saved")
+        self.assertEqual(new.cells[1].execution_count, 1)
+        for cell in new.cells[2:]:
+            self.assertEqual(cell.outputs, [])
+            self.assertIsNone(cell.execution_count)
+
     def test_portable_pairs(self):
         scripts = {p.stem for p in EXAMPLES.glob("*.py") if p.read_text().startswith("# %%")}
         notebooks = {p.stem for p in EXAMPLES.glob("*.ipynb")}
@@ -69,6 +93,7 @@ class TestExamples(unittest.TestCase):
                 self.assertLess(
                     code.index("kurveclient.login()"), code.index(f"kurveclient.{method}(")
                 )
+                self.assertIn("kurveclient.show_graph(", code)
                 self.assertNotIn("offline", code)
                 self.assertNotIn(".sample(", code)
                 if name.startswith("relbench_") and name != "relbench_avito_tasks":
@@ -223,11 +248,13 @@ class TestExamples(unittest.TestCase):
             patch("relbench.load_dataset", return_value=dataset),
             patch("kurveclient.login"),
             patch("kurveclient.prepare", return_value=data) as prepare,
+            patch("kurveclient.show_graph") as show_graph,
             patch("catboost.CatBoostClassifier", Learner),
             patch.dict(sys.modules, modules),
         ):
             result = run_example(EXAMPLES / "relbench_stack_learners.py")
         prepare.assert_called_once()
+        show_graph.assert_called_once_with(data)
         self.assertEqual(prepare.call_args.kwargs, {"lookback_days": 3650, "sample_size": None})
         self.assertEqual(len(observed), 6)
         for i, (train, y, score) in enumerate(observed):

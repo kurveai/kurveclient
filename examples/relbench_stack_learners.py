@@ -89,7 +89,7 @@ with TemporaryDirectory() as folder:
     data = kurveclient.prepare(target, folder, lookback_days=3650, sample_size=sample_size)
 
 print(data)
-print("Compute graph", data.graph["workspace"]["compute_graph_url"])
+kurveclient.show_graph(data)
 
 # %% [markdown]
 # ## Fix the training base

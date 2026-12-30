@@ -106,10 +106,7 @@ with TemporaryDirectory() as folder:
 # when there is no single clear path.
 
 # %%
-for prefix, source in result.graph["sources"].items():
-    print(
-        f"{prefix}  {source['parent']}.{source['parent_key']} ← {source['table']}.{source['join']}"
-    )
+kurveclient.show_graph(result)
 print("Features used by the model", result.features.shape[1])
 
 # %% [markdown]

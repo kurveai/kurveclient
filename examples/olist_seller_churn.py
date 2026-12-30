@@ -129,7 +129,7 @@ with TemporaryDirectory() as folder:
         if graph_id is None:
             graph_id = batch.graph["workspace"]["compute_graph_id"]
             revision = batch.graph["revision"]
-            print("Compute graph", batch.graph["workspace"]["compute_graph_url"])
+            kurveclient.show_graph(batch)
         assert batch.graph["revision"] == revision
         labeled = pd.concat([batch.training, batch.validation], ignore_index=True)
         batches.append(labeled.loc[labeled.as_of >= first])
