@@ -1,0 +1,3 @@
+include assets/kurveclient-workflow.png
+include examples/*.py examples/*.ipynb examples/*.yaml examples/README.md
+include scripts/build_notebooks.py

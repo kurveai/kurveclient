@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kurveclient"
-version = "0.1.5"
+version = "0.2.0"
 dynamic = ["dependencies", "optional-dependencies"]
 requires-python = ">=3.10"
 authors = [
@@ -13,7 +13,7 @@ authors = [
 maintainers = [
   {name = "Wes Madrigal", email = "wes@kurve.ai"}
 ]
-description = "A client for the Kurve backend."
+description = "Build predictive datasets from relational files and train models locally with Kurve."
 readme = "README.md"
 keywords = [
     "knowledge discovery",
@@ -50,7 +50,8 @@ optional-dependencies.spark = { file = ["requirements-graphreduce.txt", "require
 find = { include = ["kurveclient*"] }
 
 [project.urls]
-"Source" = "http://github.com/kurveai/kurveclient"
+"Source" = "https://github.com/kurveai/kurveclient"
+"Examples" = "https://github.com/kurveai/kurveclient/tree/main/examples"
 "Issue Tracker" = "https://github.com/kurveai/kurveclient/issues"
 
 [tool.pytest.ini_options]

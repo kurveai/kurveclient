@@ -1,8 +1,12 @@
 # kurveclient
 
-Define the prediction target in Python or YAML and point Kurve at a local directory of CSV and Parquet files. Install this branch from the repository root with `python -m pip install .`.
+Define the prediction target in Python or YAML and point Kurve at a local directory of CSV and Parquet files. Install the client with Python 3.10 or newer.
 
-**[Try the examples](examples/README.md)** in Jupyter, Google Colab or a terminal. Start with generated orders and revenue or predict [Olist seller churn](examples/olist_seller_churn.ipynb). Compare [CatBoost, TabPFN and TabICL](examples/relbench_stack_learners.ipynb) on one set of Kurve features. The RelBench notebooks also cover [Stack badges](examples/relbench_stack.ipynb), [engagement](examples/relbench_stack_engagement.ipynb), [upvotes](examples/relbench_stack_votes.ipynb) and [Avito visits and clicks](examples/relbench_avito_tasks.ipynb), with paper baselines alongside local test scores. Each example signs in to Kurve for graph planning and trains locally.
+```bash
+python -m pip install --upgrade kurveclient
+```
+
+**[Try the examples](https://github.com/kurveai/kurveclient/blob/main/examples/README.md)** in Jupyter, Google Colab or a terminal. Start with generated orders and revenue or predict [Olist seller churn](https://github.com/kurveai/kurveclient/blob/main/examples/olist_seller_churn.ipynb). Compare [CatBoost, TabPFN and TabICL](https://github.com/kurveai/kurveclient/blob/main/examples/relbench_stack_learners.ipynb) on one set of Kurve features. The RelBench notebooks also cover [Stack badges](https://github.com/kurveai/kurveclient/blob/main/examples/relbench_stack.ipynb), [engagement](https://github.com/kurveai/kurveclient/blob/main/examples/relbench_stack_engagement.ipynb), [upvotes](https://github.com/kurveai/kurveclient/blob/main/examples/relbench_stack_votes.ipynb) and [Avito visits and clicks](https://github.com/kurveai/kurveclient/blob/main/examples/relbench_avito_tasks.ipynb), with paper baselines alongside local test scores. Each example signs in to Kurve for graph planning and trains locally.
 
 ```python
 import kurveclient
@@ -22,7 +26,7 @@ kurveclient.show_graph(result)
 
 ## How the Python client works
 
-![Python sends schema metadata, the target definition and aggregate join counts to Kurve. Kurve returns candidate joins and the saved compute plan. Local Python builds datasets with DuckDB, trains and scores.](assets/kurveclient-workflow.png)
+![Python sends schema metadata, the target definition and aggregate join counts to Kurve. Kurve returns candidate joins and the saved compute plan. Local Python builds datasets with DuckDB, trains and scores.](https://raw.githubusercontent.com/kurveai/kurveclient/main/assets/kurveclient-workflow.png)
 
 `predict(target, directory)` runs the full workflow after sign-in. Kurve looks for a compatible private schema, prioritizes reviewed keys, and infers relationships if no single match is available. The client checks joins against the files and syncs the compute graph for the target. It builds historical snapshots, trains locally, evaluates the next window, refits using all labeled rows, builds the unlabeled `_prod` table and calls the final model's `predict()`. Progress and holdout metrics appear in the terminal or notebook. Use `verbose=False` to silence progress.
 
@@ -42,7 +46,7 @@ Both `predict()` and `prepare()` use all eligible entities by default. For a qui
 
 The datasets stay in memory. For example, save the production table locally with `result.prod.to_parquet("customers_prod.parquet", index=False)`. Keep exports outside the input directory.
 
-The default server is `https://demo.kurve.ai`. To use another Kurve deployment, set `KURVE_API_ENDPOINT` before importing the package. Hosted prediction requires the matching server routes on the `client-integration` branch. Sign in using a browser on the same computer as Python. The temporary login listener uses `127.0.0.1:9843`. The client saves credentials per server under `~/.kurve`.
+The default server is `https://demo.kurve.ai`. To use another Kurve deployment, set `KURVE_API_ENDPOINT` before importing the package. Hosted prediction requires a server with the Python client planning routes. Sign in using a browser on the same computer as Python. The temporary login listener uses `127.0.0.1:9843`. The client saves credentials per server under `~/.kurve`.
 
 If you reset a local database, `kurveclient.login()` asks you to sign in again when the saved user is missing. Use `kurveclient.login(force=True)` to open browser sign-in explicitly. This only affects the selected server.
 
@@ -84,7 +88,7 @@ The client waits up to 15 minutes for review. Rerun the same call to resume an u
 
 ## Define a target
 
-The [order example](examples/order.yaml) predicts whether each customer will place an order in the next 30 days. The same target works as a dictionary.
+The [order example](https://github.com/kurveai/kurveclient/blob/main/examples/order.yaml) predicts whether each customer will place an order in the next 30 days. The same target works as a dictionary.
 
 ```python
 target = {
@@ -98,7 +102,7 @@ result = kurveclient.predict(target, "./data")
 ```
 
 - Use one file per table. For example, `customers.csv` contains a unique `id` and `created_at`, and `orders.parquet` contains `customer_id` and `placed_at`. Mixed formats work. Use unique table names made of letters, digits and underscores, starting with a letter or underscore.
-- Choose `exists` for a probability, `count` for event volume or `sum` with a numeric field such as `value: orders.amount` for a future total. See [spend.yaml](examples/spend.yaml).
+- Choose `exists` for a probability, `count` for event volume or `sum` with a numeric field such as `value: orders.amount` for a future total. See [spend.yaml](https://github.com/kurveai/kurveclient/blob/main/examples/spend.yaml).
 - Use whole days or hours for the horizon. The `as_of` timestamp is both the scoring time and the point through which you have complete data. All timestamps use UTC.
 - The entity creation column defaults to one of `created_at`, `signup_at`, `signed_up_at` or `registered_at`. Specify `eligible_from` if needed. Use `via` (for example, `orders.buyer_id`) to resolve an ambiguous direct foreign key. Optional `where` equality filters apply to label rows only.
 
@@ -168,7 +172,7 @@ Version 3 plans support this workflow for both `prepare` and `predict`. Existing
 
 `result.features` holds scoring features indexed by entity. `result.validation` contains held-out outcomes and scores. `result.model` is the locally fitted estimator.
 
-To test the hosted workflow with synthetic data, run this from the repository root after installing the branch.
+To test the hosted workflow with synthetic data, install the client and run this from the [repository root](https://github.com/kurveai/kurveclient).
 
 ```python
 from pathlib import Path
@@ -195,4 +199,4 @@ from kurveclient.interaction import map_local_source
 map_local_source("/path/to/csvs", "csv")
 ```
 
-The older `autofe_local_source` helper requires `python -m pip install ".[graphreduce]"`. For Spark helpers, install the `spark` extra with `python -m pip install ".[spark]"`.
+The older `autofe_local_source` helper requires `python -m pip install "kurveclient[graphreduce]"`. For Spark helpers, install the `spark` extra with `python -m pip install "kurveclient[spark]"`.
